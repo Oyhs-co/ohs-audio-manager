@@ -74,3 +74,55 @@ TEST(AudioEngine, ListDevicesWithNullBackendReturnsDevices)
         EXPECT_FALSE(device.backend_id.empty());
     }
 }
+
+TEST(AudioEngine, OpenOutputWithNullBackendWorks)
+{
+    AudioEngine engine;
+    ASSERT_TRUE(engine.init(Backend::null).has_value());
+    const auto opened = engine.open_output();
+    ASSERT_TRUE(opened.has_value());
+    EXPECT_TRUE(engine.is_output_open());
+    const auto active = engine.active_device();
+    ASSERT_TRUE(active.has_value());
+    EXPECT_FALSE(active->name.empty());
+
+    ASSERT_TRUE(engine.close_output().has_value());
+    EXPECT_FALSE(engine.is_output_open());
+    EXPECT_FALSE(engine.active_device().has_value());
+}
+
+TEST(AudioEngine, ReopenOutputAfterCloseWorks)
+{
+    AudioEngine engine;
+    ASSERT_TRUE(engine.init(Backend::null).has_value());
+    ASSERT_TRUE(engine.open_output().has_value());
+    ASSERT_TRUE(engine.close_output().has_value());
+    EXPECT_TRUE(engine.open_output().has_value());
+}
+
+TEST(AudioEngine, OpenOutputWithoutInitFails)
+{
+    AudioEngine engine;
+    const auto result = engine.open_output();
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), AudioError::not_initialized);
+}
+
+TEST(AudioEngine, OpenOutputWithUnknownIdFails)
+{
+    AudioEngine engine;
+    ASSERT_TRUE(engine.init(Backend::null).has_value());
+    const auto result = engine.open_output("deadbeef");
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), AudioError::device_not_found);
+    EXPECT_FALSE(engine.is_output_open());
+}
+
+TEST(AudioEngine, CloseOutputWithoutOpenFails)
+{
+    AudioEngine engine;
+    ASSERT_TRUE(engine.init(Backend::null).has_value());
+    const auto result = engine.close_output();
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), AudioError::output_not_open);
+}

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,9 @@ enum class AudioError
     not_initialized,
     init_failed,
     enumeration_failed,
+    device_not_found,
+    output_open_failed,
+    output_not_open,
 };
 
 // Capacidades que el backend realmente expone; 0 en canales o sample rates = sin restricción reportada.
@@ -48,6 +52,14 @@ public:
 
     // Solo dispositivos de salida (playback) en este slice.
     [[nodiscard]] std::expected<std::vector<AudioDeviceInfo>, AudioError> list_devices() const;
+
+    // Abre la salida (sin reproducir aún); id vacío = dispositivo predeterminado.
+    // Abrir una nueva cierra la anterior de forma segura.
+    [[nodiscard]] std::expected<void, AudioError> open_output(const std::string& backend_id = {});
+    [[nodiscard]] std::expected<void, AudioError> close_output();
+    [[nodiscard]] bool is_output_open() const noexcept;
+    // Dispositivo de salida abierto actualmente; vacío si no hay ninguno.
+    [[nodiscard]] std::optional<AudioDeviceInfo> active_device() const;
 
 private:
     struct Impl;
