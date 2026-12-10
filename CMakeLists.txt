@@ -22,4 +22,16 @@ FetchContent_Declare(wxWidgets
 )
 FetchContent_MakeAvailable(wxWidgets)
 
+# VS-00.5: GoogleTest (registrado en legal/DEPENDENCY_LICENSES.md).
+set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+FetchContent_Declare(googletest
+    GIT_REPOSITORY https://github.com/google/googletest.git
+    GIT_TAG v1.18.0
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(googletest)
+
+enable_testing()
+
 add_subdirectory(apps/desktop)
+add_subdirectory(tests/unit)

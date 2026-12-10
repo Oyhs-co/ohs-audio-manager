@@ -15,6 +15,17 @@ Estado: inventario inicial (VS-00.4). Auditoría completa con ScanCode Toolkit p
 - **Redistribución:** al distribuir binarios, la licencia wxWindows exige acompañarlos con el texto de la licencia y los avisos correspondientes. No obliga a publicar el código propietario de la aplicación.
 - **Nota sobre la serie 3.3:** el propio proyecto la describe como rama con cambios de API/ABI no garantizados entre releases; por eso se fija el tag exacto y las actualizaciones se registran aquí.
 
+## GoogleTest
+
+- **Nombre y versión exacta:** GoogleTest 1.18.0 (tag `v1.18.0`, release 2026-08-10)
+- **URL del proyecto original:** https://github.com/google/googletest
+- **Identificador SPDX:** `BSD-3-Clause`
+- **Licencia y texto aplicable:** BSD-3-Clause. El texto completo está en `LICENSE` dentro del repositorio de googletest.
+- **Modificaciones locales:** ninguna (consumido por tag, sin parches).
+- **Dependencias transitivas relevantes:** ninguna.
+- **Forma de integración:** CMake FetchContent, compilación desde fuente; solo se enlaza en los ejecutables de prueba, no en la aplicación distribuida.
+- **Redistribución:** al ser una dependencia de tiempo de desarrollo (no se distribuye con la aplicación), no genera obligaciones sobre los binarios finales.
+
 ## Toolchains y herramientas de build
 
 CMake, MSVC, GCC y Ninja se usan solo para compilar; no se redistribuyen con la aplicación. Sus licencias no generan obligaciones sobre los binarios resultantes. GitHub Actions se rige por sus términos de servicio.
