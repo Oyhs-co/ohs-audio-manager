@@ -1,7 +1,14 @@
-#include <print>
+#include <wx/wx.h>
 
-int main()
+class App final : public wxApp
 {
-    std::println("OHS AudioManager v{}", "0.1.0");
-    return 0;
-}
+public:
+    bool OnInit() override
+    {
+        auto* frame = new wxFrame(nullptr, wxID_ANY, "OHS AudioManager v0.1.0");
+        frame->Show(true);
+        return true;
+    }
+};
+
+wxIMPLEMENT_APP(App);

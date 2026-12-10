@@ -1,0 +1,20 @@
+# Inventario de licencias de dependencias
+
+Fecha de registro: 2026-12-10
+Estado: inventario inicial (VS-00.4). Auditoría completa con ScanCode Toolkit pendiente para el primer empaquetado.
+
+## wxWidgets
+
+- **Nombre y versión exacta:** wxWidgets 3.3.4 (tag `v3.3.4`, release 2026-10-10)
+- **URL del proyecto original:** https://github.com/wxWidgets/wxWidgets
+- **Identificador SPDX:** `wxWindows`
+- **Licencia y texto aplicable:** wxWindows Library Licence 3.1 (LGPLv2 con excepción). El texto completo está en `docs/licence.txt` dentro del código fuente de wxWidgets.
+- **Modificaciones locales:** ninguna (consumido por tag, sin parches).
+- **Dependencias transitivas relevantes:** wxWidgets compila sus propias copias de zlib, libpng, libjpeg, libtiff, expat, pcre2 y sqlite3 (licencias permisivas: zlib, libpng-2.0, IJG, libtiff, MIT, BSD-3-Clause, Public Domain). Su inventario detallado se hará al preparar distribución.
+- **Forma de integración:** CMake FetchContent, descarga desde GitHub y compilación desde fuente junto con el proyecto (mismo toolchain, estático).
+- **Redistribución:** al distribuir binarios, la licencia wxWindows exige acompañarlos con el texto de la licencia y los avisos correspondientes. No obliga a publicar el código propietario de la aplicación.
+- **Nota sobre la serie 3.3:** el propio proyecto la describe como rama con cambios de API/ABI no garantizados entre releases; por eso se fija el tag exacto y las actualizaciones se registran aquí.
+
+## Toolchains y herramientas de build
+
+CMake, MSVC, GCC y Ninja se usan solo para compilar; no se redistribuyen con la aplicación. Sus licencias no generan obligaciones sobre los binarios resultantes. GitHub Actions se rige por sus términos de servicio.

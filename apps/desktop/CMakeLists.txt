@@ -1,7 +1,10 @@
 add_executable(ohs-audio-manager src/main.cpp)
+target_link_libraries(ohs-audio-manager PRIVATE wx::core wx::base)
+# wxIMPLEMENT_APP define WinMain en Windows; sin esto el linker busca main (subsystem console).
+set_target_properties(ohs-audio-manager PROPERTIES WIN32_EXECUTABLE TRUE)
 
 if(MSVC)
-    target_compile_options(ohs-audio-manager PRIVATE /W4 /permissive-)
+    target_compile_options(ohs-audio-manager PRIVATE /W4 /permissive- /Zc:__cplusplus)
 else()
     target_compile_options(ohs-audio-manager PRIVATE -Wall -Wextra -Wpedantic)
 endif()

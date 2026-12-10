@@ -11,4 +11,15 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# VS-00.3: primera dependencia (registrada en legal/DEPENDENCY_LICENSES.md).
+include(FetchContent)
+set(wxBUILD_SHARED OFF CACHE BOOL "" FORCE)
+set(wxBUILD_TARGETS core base)
+FetchContent_Declare(wxWidgets
+    GIT_REPOSITORY https://github.com/wxWidgets/wxWidgets.git
+    GIT_TAG v3.3.4
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(wxWidgets)
+
 add_subdirectory(apps/desktop)
