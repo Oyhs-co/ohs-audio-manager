@@ -4,7 +4,13 @@
 
 #include <ohs/audio/audio_engine.hpp>
 #include <ohs/audio/device_selection.hpp>
+#include <ohs/audio/wav_loader.hpp>
 #include <ohs/version.hpp>
+
+#include <atomic>
+#include <filesystem>
+#include <optional>
+#include <thread>
 
 namespace {
 
@@ -22,12 +28,15 @@ public:
         device_list_ = new wxListBox(panel, wxID_ANY);
         auto* refresh_button = new wxButton(panel, wxID_ANY, "&Actualizar");
         auto* use_button = new wxButton(panel, wxID_ANY, "&Usar dispositivo");
+        auto* load_button = new wxButton(panel, wxID_ANY, "Cargar &archivo...");
         status_ = new wxStaticText(panel, wxID_ANY, wxString());
 
         refresh_button->Bind(wxEVT_BUTTON, [this](auto&) { RefreshDevices(); });
         use_button->Bind(wxEVT_BUTTON, [this](auto&) { UseSelectedDevice(); });
+        load_button->Bind(wxEVT_BUTTON, [this](auto&) { LoadAudioFile(); });
 
         auto* buttons = new wxBoxSizer(wxHORIZONTAL);
+        buttons->Add(load_button, 0, wxRIGHT, 8);
         buttons->Add(use_button, 0, wxRIGHT, 8);
         buttons->Add(refresh_button, 0);
 
@@ -93,11 +102,54 @@ private:
         }
     }
 
+    void LoadAudioFile()
+    {
+        if (loading_.load()) {
+            return;
+        }
+        wxFileDialog dialog(this, "Abrir archivo de audio", "", "",
+                            "Audio (WAV/MP3)|*.wav;*.mp3|WAV|*.wav|MP3|*.mp3|Todos los archivos|*.*",
+                            wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+        if (dialog.ShowModal() != wxID_OK) {
+            return;
+        }
+        const std::filesystem::path path(dialog.GetPath().ToStdWstring());
+        const wxString name = dialog.GetFilename();
+        loading_.store(true);
+        // Worker: la decodificación corre fuera del hilo de UI; CallAfter publica el
+        // resultado de forma thread-safe y el evento se descarta si la ventana murió.
+        load_thread_.emplace([this, path, name] {
+            auto result = ohs::audio::load_audio_file(path);
+            CallAfter([this, name, result = std::move(result)]() mutable { OnFileLoaded(name, std::move(result)); });
+        });
+    }
+
+    void OnFileLoaded(const wxString& name, std::expected<ohs::audio::DecodedAudio, ohs::audio::LoadError>&& result)
+    {
+        loading_.store(false);
+        if (!result.has_value()) {
+            const wxString message = result.error() == ohs::audio::LoadError::file_not_found
+                                         ? "Archivo no encontrado."
+                                         : "No se pudo decodificar el archivo (corrupto o no soportado).";
+            wxMessageBox(message, wxString(ohs::app_title()), wxOK | wxICON_ERROR);
+            return;
+        }
+        loaded_ = std::move(*result);
+        const int total = static_cast<int>(loaded_->duration_seconds + 0.5);
+        status_->SetLabel(wxString::Format("Cargado: %s — %02d:%02d, %u canales @ %u Hz",
+                                           name, total / 60, total % 60,
+                                           loaded_->channels, loaded_->sample_rate));
+    }
+
     ohs::audio::AudioEngine& engine_;
     wxFileConfig& config_;
     wxListBox* device_list_ = nullptr;
     wxStaticText* status_ = nullptr;
     std::vector<ohs::audio::AudioDeviceInfo> devices_;
+    std::atomic_bool loading_{false};
+    std::optional<ohs::audio::DecodedAudio> loaded_;
+    // Declarado último: se destruye (y espera) al worker antes que los demás miembros.
+    std::optional<std::jthread> load_thread_;
 };
 
 class App final : public wxApp

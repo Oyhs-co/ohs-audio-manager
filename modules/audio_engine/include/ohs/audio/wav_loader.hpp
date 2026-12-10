@@ -1,0 +1,31 @@
+#pragma once
+
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace ohs::audio {
+
+// Audio decodificado al formato destino de la salida: f32 estéreo 48 kHz (§14.2).
+struct DecodedAudio
+{
+    std::vector<float> samples; // intercalado L,R
+    std::uint32_t channels{0};
+    std::uint32_t sample_rate{0};
+    double duration_seconds{0.0};
+};
+
+enum class LoadError
+{
+    file_not_found,
+    decode_failed,
+    empty,
+};
+
+// Decodifica WAV/MP3 (decodificadores integrados de miniaudio) al formato destino.
+// Carga completa a memoria; streaming por bloques llega con los decks (Fase 02) si hace falta.
+[[nodiscard]] std::expected<DecodedAudio, LoadError> load_audio_file(const std::filesystem::path& path);
+
+} // namespace ohs::audio

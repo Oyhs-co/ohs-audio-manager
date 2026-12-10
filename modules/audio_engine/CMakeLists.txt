@@ -1,6 +1,7 @@
 add_library(audio_engine STATIC
     src/audio_engine.cpp
     src/device_selection.cpp
+    src/wav_loader.cpp
     src/miniaudio_impl.cpp
 )
 target_include_directories(audio_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

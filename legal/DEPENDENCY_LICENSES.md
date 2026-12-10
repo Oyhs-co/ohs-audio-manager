@@ -33,7 +33,7 @@ Estado: inventario inicial (VS-00.4). Auditoría completa con ScanCode Toolkit p
 - **Identificador SPDX:** `MIT-0` (alternativa elegida; el proyecto ofrece también dedicación al dominio público — Unlicense)
 - **Licencia y texto aplicable:** MIT No Attribution / dominio público, a elección. Texto en `LICENSE` del repositorio de miniaudio.
 - **Modificaciones locales:** ninguna (consumido por tag, sin parches).
-- **Dependencias transitivas relevantes:** ninguna (header-only, autocontenido).
+- **Dependencias transitivas relevantes:** ninguna (header-only, autocontenido). El amalgamado incluye decodificadores integrados para WAV, MP3 (dr_mp3), FLAC y Vorbis bajo la misma doble licencia (dominio público / MIT-0, mismo autor). Formatos en uso decididos por slice: WAV y MP3 (VS-01.4).
 - **Forma de integración:** CMake FetchContent; la implementación amalgamada se compila en un único TU dentro de `modules/audio_engine`.
 - **Redistribución:** sin obligaciones de aviso exigidas (MIT-0); se incluye el aviso de todos modos en THIRD_PARTY_NOTICES.md por buenas prácticas.
 
