@@ -2,14 +2,14 @@
 #include <wx/stdpaths.h>
 #include <wx/wx.h>
 
+#include <ohs/app/playback_service.hpp>
 #include <ohs/audio/audio_engine.hpp>
 #include <ohs/audio/device_selection.hpp>
-#include <ohs/audio/wav_loader.hpp>
 #include <ohs/version.hpp>
 
 #include <atomic>
 #include <filesystem>
-#include <optional>
+#include <memory>
 #include <thread>
 
 namespace {
@@ -17,9 +17,11 @@ namespace {
 class Frame final : public wxFrame
 {
 public:
-    Frame(ohs::audio::AudioEngine& engine, wxFileConfig& config, bool selection_fell_back)
+    Frame(ohs::audio::AudioEngine& engine, ohs::app::PlaybackService& service,
+          wxFileConfig& config, bool selection_fell_back)
         : wxFrame(nullptr, wxID_ANY, wxString(ohs::app_title()))
         , engine_(engine)
+        , service_(service)
         , config_(config)
     {
         auto* panel = new wxPanel(this);
@@ -29,14 +31,18 @@ public:
         auto* refresh_button = new wxButton(panel, wxID_ANY, "&Actualizar");
         auto* use_button = new wxButton(panel, wxID_ANY, "&Usar dispositivo");
         auto* load_button = new wxButton(panel, wxID_ANY, "Cargar &archivo...");
+        play_button_ = new wxButton(panel, wxID_ANY, "&Reproducir");
+        play_button_->Enable(false);
         status_ = new wxStaticText(panel, wxID_ANY, wxString());
 
         refresh_button->Bind(wxEVT_BUTTON, [this](auto&) { RefreshDevices(); });
         use_button->Bind(wxEVT_BUTTON, [this](auto&) { UseSelectedDevice(); });
         load_button->Bind(wxEVT_BUTTON, [this](auto&) { LoadAudioFile(); });
+        play_button_->Bind(wxEVT_BUTTON, [this](auto&) { PlayTrack(); });
 
         auto* buttons = new wxBoxSizer(wxHORIZONTAL);
         buttons->Add(load_button, 0, wxRIGHT, 8);
+        buttons->Add(play_button_, 0, wxRIGHT, 8);
         buttons->Add(use_button, 0, wxRIGHT, 8);
         buttons->Add(refresh_button, 0);
 
@@ -46,7 +52,12 @@ public:
         panel->SetSizer(sizer);
 
         RefreshDevices();
-        UpdateStatus(selection_fell_back);
+        UpdateDeviceStatus(selection_fell_back);
+
+        // Telemetría provisional: sondeo cada 100 ms hasta VS-01.8.
+        status_timer_.SetOwner(this);
+        Bind(wxEVT_TIMER, [this](auto&) { PollPlaybackStatus(); });
+        status_timer_.Start(100);
     }
 
 private:
@@ -86,20 +97,7 @@ private:
         }
         config_.Write("audio/output_device_id", wxString(device.backend_id));
         config_.Flush();
-        UpdateStatus(false);
-    }
-
-    void UpdateStatus(bool fell_back)
-    {
-        if (auto active = engine_.active_device(); active.has_value()) {
-            wxString text = "Salida activa: " + wxString::FromUTF8(active->name);
-            if (fell_back) {
-                text += "  (dispositivo guardado no disponible; usando predeterminado)";
-            }
-            status_->SetLabel(text);
-        } else {
-            status_->SetLabel("Sin salida abierta");
-        }
+        UpdateDeviceStatus(false);
     }
 
     void LoadAudioFile()
@@ -119,12 +117,12 @@ private:
         // Worker: la decodificación corre fuera del hilo de UI; CallAfter publica el
         // resultado de forma thread-safe y el evento se descarta si la ventana murió.
         load_thread_.emplace([this, path, name] {
-            auto result = ohs::audio::load_audio_file(path);
+            auto result = service_.load(path, name.ToStdString());
             CallAfter([this, name, result = std::move(result)]() mutable { OnFileLoaded(name, std::move(result)); });
         });
     }
 
-    void OnFileLoaded(const wxString& name, std::expected<ohs::audio::DecodedAudio, ohs::audio::LoadError>&& result)
+    void OnFileLoaded(const wxString& name, std::expected<void, ohs::audio::LoadError>&& result)
     {
         loading_.store(false);
         if (!result.has_value()) {
@@ -134,20 +132,56 @@ private:
             wxMessageBox(message, wxString(ohs::app_title()), wxOK | wxICON_ERROR);
             return;
         }
-        loaded_ = std::move(*result);
-        const int total = static_cast<int>(loaded_->duration_seconds + 0.5);
-        status_->SetLabel(wxString::Format("Cargado: %s — %02d:%02d, %u canales @ %u Hz",
-                                           name, total / 60, total % 60,
-                                           loaded_->channels, loaded_->sample_rate));
+        play_button_->Enable(true);
+        status_->SetLabel("Cargado: " + name);
+    }
+
+    void PlayTrack()
+    {
+        if (auto result = service_.play(); !result.has_value()) {
+            wxMessageBox("No se pudo iniciar la reproducción.",
+                         wxString(ohs::app_title()), wxOK | wxICON_ERROR);
+        }
+    }
+
+    void PollPlaybackStatus()
+    {
+        switch (service_.playback_status()) {
+        case ohs::audio::PlaybackStatus::playing:
+            status_->SetLabel("Reproduciendo: " + wxString::FromUTF8(service_.track_name()));
+            break;
+        case ohs::audio::PlaybackStatus::finished:
+            if (service_.has_track()) {
+                status_->SetLabel("Reproducción finalizada: " + wxString::FromUTF8(service_.track_name()));
+            }
+            break;
+        case ohs::audio::PlaybackStatus::idle:
+            break;
+        }
+    }
+
+    void UpdateDeviceStatus(bool fell_back)
+    {
+        if (auto active = engine_.active_device(); active.has_value()) {
+            wxString text = "Salida activa: " + wxString::FromUTF8(active->name);
+            if (fell_back) {
+                text += "  (dispositivo guardado no disponible; usando predeterminado)";
+            }
+            status_->SetLabel(text);
+        } else {
+            status_->SetLabel("Sin salida abierta");
+        }
     }
 
     ohs::audio::AudioEngine& engine_;
+    ohs::app::PlaybackService& service_;
     wxFileConfig& config_;
     wxListBox* device_list_ = nullptr;
+    wxButton* play_button_ = nullptr;
     wxStaticText* status_ = nullptr;
     std::vector<ohs::audio::AudioDeviceInfo> devices_;
+    wxTimer status_timer_;
     std::atomic_bool loading_{false};
-    std::optional<ohs::audio::DecodedAudio> loaded_;
     // Declarado último: se destruye (y espera) al worker antes que los demás miembros.
     std::optional<std::jthread> load_thread_;
 };
@@ -178,7 +212,7 @@ public:
             }
         }
 
-        auto* frame = new Frame(engine_, *config_, selection_fell_back);
+        auto* frame = new Frame(engine_, service_, *config_, selection_fell_back);
         frame->Show(true);
         return true;
     }
@@ -191,6 +225,7 @@ public:
 
 private:
     ohs::audio::AudioEngine engine_;
+    ohs::app::PlaybackService service_{engine_};
     std::unique_ptr<wxFileConfig> config_;
 };
 

@@ -1,0 +1,63 @@
+#include <ohs/app/playback_service.hpp>
+
+#include <utility>
+
+namespace ohs::app {
+
+PlaybackService::PlaybackService(ohs::audio::AudioEngine& engine)
+    : engine_(engine)
+{
+}
+
+std::expected<void, ohs::audio::LoadError>
+PlaybackService::load(const std::filesystem::path& path, std::string display_name)
+{
+    auto audio = ohs::audio::load_audio_file(path);
+    if (!audio.has_value()) {
+        return std::unexpected(audio.error());
+    }
+    track_ = std::move(*audio);
+    track_name_ = std::move(display_name);
+    return {};
+}
+
+std::expected<void, PlaybackCommandError> PlaybackService::play()
+{
+    if (!track_.has_value()) {
+        return std::unexpected(PlaybackCommandError::no_track_loaded);
+    }
+    if (auto result = engine_.play(*track_); !result.has_value()) {
+        switch (result.error()) {
+        case ohs::audio::AudioError::not_initialized:
+            return std::unexpected(PlaybackCommandError::not_initialized);
+        case ohs::audio::AudioError::output_not_open:
+            return std::unexpected(PlaybackCommandError::output_not_open);
+        default:
+            return std::unexpected(PlaybackCommandError::playback_failed);
+        }
+    }
+    return {};
+}
+
+void PlaybackService::clear_track()
+{
+    track_.reset();
+    track_name_.clear();
+}
+
+bool PlaybackService::has_track() const noexcept
+{
+    return track_.has_value();
+}
+
+const std::string& PlaybackService::track_name() const noexcept
+{
+    return track_name_;
+}
+
+ohs::audio::PlaybackStatus PlaybackService::playback_status() const noexcept
+{
+    return engine_.playback_status();
+}
+
+} // namespace ohs::app

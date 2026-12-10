@@ -1,6 +1,8 @@
 #include <ohs/audio/audio_engine.hpp>
 
 #include <gtest/gtest.h>
+#include <chrono>
+#include <thread>
 
 using ohs::audio::AudioEngine;
 using ohs::audio::AudioError;
@@ -125,4 +127,67 @@ TEST(AudioEngine, CloseOutputWithoutOpenFails)
     const auto result = engine.close_output();
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), AudioError::output_not_open);
+}
+
+TEST(AudioEngine, PlayWithoutInitOrOutputFails)
+{
+    AudioEngine engine;
+    ohs::audio::DecodedAudio audio;
+    audio.channels = 2;
+    audio.sample_rate = 48000;
+    audio.samples.assign(8, 0.0F);
+    const auto without_init = engine.play(audio);
+    ASSERT_FALSE(without_init.has_value());
+    EXPECT_EQ(without_init.error(), AudioError::not_initialized);
+
+    ASSERT_TRUE(engine.init(Backend::null).has_value());
+    const auto without_output = engine.play(audio);
+    ASSERT_FALSE(without_output.has_value());
+    EXPECT_EQ(without_output.error(), AudioError::output_not_open);
+}
+
+TEST(AudioEngine, PlayInvalidDataFails)
+{
+    AudioEngine engine;
+    ASSERT_TRUE(engine.init(Backend::null).has_value());
+    ASSERT_TRUE(engine.open_output().has_value());
+
+    ohs::audio::DecodedAudio empty;
+    empty.channels = 2;
+    empty.sample_rate = 48000;
+    const auto empty_result = engine.play(empty);
+    ASSERT_FALSE(empty_result.has_value());
+    EXPECT_EQ(empty_result.error(), AudioError::playback_invalid);
+
+    ohs::audio::DecodedAudio wrong_format;
+    wrong_format.channels = 1;
+    wrong_format.sample_rate = 44100;
+    wrong_format.samples.assign(8, 0.0F);
+    const auto format_result = engine.play(wrong_format);
+    ASSERT_FALSE(format_result.has_value());
+    EXPECT_EQ(format_result.error(), AudioError::playback_invalid);
+}
+
+TEST(AudioEngine, PlayReachesFinishedWithNullDevice)
+{
+    AudioEngine engine;
+    ASSERT_TRUE(engine.init(Backend::null).has_value());
+    ASSERT_TRUE(engine.open_output().has_value());
+
+    ohs::audio::DecodedAudio audio;
+    audio.channels = 2;
+    audio.sample_rate = 48000;
+    audio.samples.assign(48000 * 2, 0.25F); // 1 segundo
+
+    ASSERT_TRUE(engine.play(audio).has_value());
+    EXPECT_EQ(engine.playback_status(), ohs::audio::PlaybackStatus::playing);
+
+    // El dispositivo nulo consume en tiempo real: 1 s de audio termina en pocos segundos.
+    bool finished = false;
+    for (int i = 0; i < 80 && !finished; ++i) { // 80 × 100 ms
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        finished = engine.playback_status() == ohs::audio::PlaybackStatus::finished;
+    }
+    EXPECT_TRUE(finished);
+    EXPECT_EQ(engine.playback_status(), ohs::audio::PlaybackStatus::finished);
 }

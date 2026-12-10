@@ -8,12 +8,6 @@ namespace ohs::audio {
 
 namespace {
 
-// Callback de datos: miniaudio pre-silencia el buffer de salida, así que un
-// cuerpo vacío es suficiente y seguro para tiempo real.
-void silence_data_callback(ma_device*, void*, const void*, ma_uint32)
-{
-}
-
 std::string device_id_to_hex(const ma_device_id& id)
 {
     static constexpr char digits[] = "0123456789abcdef";
@@ -61,8 +55,19 @@ struct AudioEngine::Impl
     bool context_valid{false};
     ma_device device{};
     bool device_valid{false};
+    bool device_started{false};
     AudioDeviceInfo active{};
+    PlaybackState playback; // `samples` solo se escribe con el callback detenido
 };
+
+// Callback de audio (§6.1): solo lecturas atómicas + copia; sin locks ni allocations.
+// Toda la lógica vive en render_playback (núcleo puro, testeado sin dispositivo).
+// pUserData apunta al PlaybackState público, no al Impl privado.
+void playback_data_callback(ma_device* device, void* output, const void* /*input*/, ma_uint32 frame_count)
+{
+    auto* state = static_cast<PlaybackState*>(device->pUserData);
+    render_playback(*state, static_cast<float*>(output), frame_count, device->playback.channels);
+}
 
 AudioEngine::AudioEngine()
     : impl_(std::make_unique<Impl>())
@@ -192,12 +197,15 @@ std::expected<void, AudioError> AudioEngine::open_output(const std::string& back
     config.playback.channels = 2;
     config.sampleRate = 48000; // §14.2: salida estéreo 48 kHz como base de validación
     config.playback.pDeviceID = &chosen->id;
-    config.dataCallback = silence_data_callback;
+    config.dataCallback = playback_data_callback;
+    config.pUserData = &impl_->playback;
 
     if (ma_device_init(&impl_->context, &config, &impl_->device) != MA_SUCCESS) {
         return std::unexpected(AudioError::output_open_failed);
     }
     impl_->device_valid = true;
+    impl_->device_started = false;
+    impl_->playback.status.store(PlaybackStatus::idle, std::memory_order_release);
     impl_->active = make_device_info(*chosen);
     return {};
 }
@@ -227,6 +235,39 @@ std::optional<AudioDeviceInfo> AudioEngine::active_device() const
         return std::nullopt;
     }
     return impl_->active;
+}
+
+std::expected<void, AudioError> AudioEngine::play(const DecodedAudio& audio)
+{
+    if (!impl_->context_valid) {
+        return std::unexpected(AudioError::not_initialized);
+    }
+    if (!impl_->device_valid) {
+        return std::unexpected(AudioError::output_not_open);
+    }
+    if (audio.samples.empty() || audio.channels != 2 || audio.sample_rate != 48000) {
+        return std::unexpected(AudioError::playback_invalid);
+    }
+
+    // Contrato (playback_core): el buffer se sustituye solo con el callback detenido.
+    // ma_device_stop sincroniza con el hilo del callback.
+    if (impl_->device_started) {
+        ma_device_stop(&impl_->device);
+        impl_->device_started = false;
+    }
+    impl_->playback.reset(audio.samples.data(), audio.samples.size());
+
+    if (ma_device_start(&impl_->device) != MA_SUCCESS) {
+        impl_->playback.status.store(PlaybackStatus::idle, std::memory_order_release);
+        return std::unexpected(AudioError::playback_start_failed);
+    }
+    impl_->device_started = true;
+    return {};
+}
+
+PlaybackStatus AudioEngine::playback_status() const noexcept
+{
+    return impl_->playback.status.load(std::memory_order_acquire);
 }
 
 } // namespace ohs::audio

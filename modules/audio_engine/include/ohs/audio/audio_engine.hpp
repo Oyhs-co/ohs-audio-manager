@@ -1,5 +1,8 @@
 #pragma once
 
+#include <ohs/audio/playback_core.hpp>
+#include <ohs/audio/wav_loader.hpp>
+
 #include <cstdint>
 #include <expected>
 #include <memory>
@@ -24,6 +27,8 @@ enum class AudioError
     device_not_found,
     output_open_failed,
     output_not_open,
+    playback_invalid,
+    playback_start_failed,
 };
 
 // Capacidades que el backend realmente expone; 0 en canales o sample rates = sin restricción reportada.
@@ -60,6 +65,11 @@ public:
     [[nodiscard]] bool is_output_open() const noexcept;
     // Dispositivo de salida abierto actualmente; vacío si no hay ninguno.
     [[nodiscard]] std::optional<AudioDeviceInfo> active_device() const;
+
+    // Reproduce el audio decodificado (f32 estéreo 48 kHz) hasta el final.
+    // Reinicia desde el principio si ya estaba sonando. El pausado/stop explícito es VS-01.6.
+    [[nodiscard]] std::expected<void, AudioError> play(const DecodedAudio& audio);
+    [[nodiscard]] PlaybackStatus playback_status() const noexcept;
 
 private:
     struct Impl;

@@ -1,0 +1,77 @@
+#include <ohs/audio/playback_core.hpp>
+
+#include <gtest/gtest.h>
+#include <algorithm>
+
+namespace {
+
+constexpr std::uint32_t kChannels = 2;
+
+std::vector<float> make_samples(size_t frames)
+{
+    std::vector<float> samples(frames * kChannels);
+    std::ranges::generate(samples, [i = 0]() mutable { return static_cast<float>(i++ % 7) * 0.1F; });
+    return samples;
+}
+
+} // namespace
+
+TEST(PlaybackCore, IdleOutputsSilenceWithoutTouchingPosition)
+{
+    ohs::audio::PlaybackState state;
+    state.samples = make_samples(4);
+    state.status.store(ohs::audio::PlaybackStatus::idle);
+
+    std::vector<float> output(2 * kChannels, 1.0F);
+    ohs::audio::render_playback(state, output.data(), 2, kChannels);
+
+    EXPECT_EQ(output, (std::vector<float>(2 * kChannels, 0.0F)));
+    EXPECT_EQ(state.read_frame.load(), 0u);
+}
+
+TEST(PlaybackCore, RendersFramesAndAdvancesPosition)
+{
+    ohs::audio::PlaybackState state;
+    state.reset(make_samples(8).data(), 16);
+
+    std::vector<float> output(3 * kChannels);
+    ohs::audio::render_playback(state, output.data(), 3, kChannels);
+
+    EXPECT_EQ(output[0], state.samples[0]);
+    EXPECT_EQ(output[1], state.samples[1]);
+    EXPECT_EQ(output[4], state.samples[4]);
+    EXPECT_EQ(state.read_frame.load(), 3u);
+    EXPECT_EQ(state.status.load(), ohs::audio::PlaybackStatus::playing);
+}
+
+TEST(PlaybackCore, EndOfFileMarksFinishedAndPadsSilence)
+{
+    ohs::audio::PlaybackState state;
+    state.reset(make_samples(4).data(), 8);
+
+    std::vector<float> output(6 * kChannels, 1.0F);
+    ohs::audio::render_playback(state, output.data(), 6, kChannels);
+
+    // Los 4 frames con datos y el resto silencio.
+    EXPECT_EQ(output[0], state.samples[0]);
+    EXPECT_EQ(output[7], state.samples[7]);
+    EXPECT_EQ(output[8], 0.0F);
+    EXPECT_EQ(output[11], 0.0F);
+    EXPECT_EQ(state.status.load(), ohs::audio::PlaybackStatus::finished);
+    EXPECT_EQ(state.read_frame.load(), 4u);
+}
+
+TEST(PlaybackCore, FinishedStaysSilentOnNextCall)
+{
+    ohs::audio::PlaybackState state;
+    state.reset(make_samples(2).data(), 4);
+    std::vector<float> output(2 * kChannels, 1.0F);
+    ohs::audio::render_playback(state, output.data(), 2, kChannels);
+    // Buffer exacto: el bloque actual entrega datos; finished llega en el siguiente poll.
+    ASSERT_EQ(state.status.load(), ohs::audio::PlaybackStatus::playing);
+    ASSERT_EQ(state.read_frame.load(), 2u);
+
+    ohs::audio::render_playback(state, output.data(), 2, kChannels);
+    EXPECT_EQ(output, (std::vector<float>(2 * kChannels, 0.0F)));
+    EXPECT_EQ(state.status.load(), ohs::audio::PlaybackStatus::finished);
+}

@@ -44,5 +44,6 @@ target_include_directories(miniaudio_headers INTERFACE ${miniaudio_SOURCE_DIR})
 enable_testing()
 
 add_subdirectory(apps/desktop)
+add_subdirectory(core/application)
 add_subdirectory(modules/audio_engine)
 add_subdirectory(tests/unit)

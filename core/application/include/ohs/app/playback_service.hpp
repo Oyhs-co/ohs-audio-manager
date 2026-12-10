@@ -1,0 +1,45 @@
+#pragma once
+
+#include <ohs/audio/audio_engine.hpp>
+#include <ohs/audio/wav_loader.hpp>
+
+#include <expected>
+#include <filesystem>
+#include <optional>
+#include <string>
+
+namespace ohs::app {
+
+enum class PlaybackCommandError
+{
+    no_track_loaded,
+    not_initialized,
+    output_not_open,
+    playback_failed,
+};
+
+// Caso de uso de reproducción (§19.2): coordina carga y transporte sobre el
+// motor de audio. La presentación solo habla con este servicio para playback.
+class PlaybackService
+{
+public:
+    explicit PlaybackService(ohs::audio::AudioEngine& engine);
+
+    // Carga síncrona; llamar desde un worker, no desde el hilo de UI.
+    [[nodiscard]] std::expected<void, ohs::audio::LoadError>
+    load(const std::filesystem::path& path, std::string display_name);
+
+    [[nodiscard]] std::expected<void, PlaybackCommandError> play();
+
+    void clear_track();
+    [[nodiscard]] bool has_track() const noexcept;
+    [[nodiscard]] const std::string& track_name() const noexcept;
+    [[nodiscard]] ohs::audio::PlaybackStatus playback_status() const noexcept;
+
+private:
+    ohs::audio::AudioEngine& engine_;
+    std::optional<ohs::audio::DecodedAudio> track_;
+    std::string track_name_;
+};
+
+} // namespace ohs::app

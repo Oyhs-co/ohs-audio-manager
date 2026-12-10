@@ -1,0 +1,34 @@
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <vector>
+
+namespace ohs::audio {
+
+enum class PlaybackStatus
+{
+    idle,
+    playing,
+    finished,
+};
+
+// Estado de reproducción compartido entre la UI y el callback de audio.
+// Contrato de concurrencia (§6.1): `samples` solo se escribe con el callback
+// detenido; mientras suena, solo cambian los atómicos (sin locks ni allocations).
+struct PlaybackState
+{
+    std::vector<float> samples; // f32 intercalado estéreo
+    std::atomic_uint64_t read_frame{0};
+    std::atomic<PlaybackStatus> status{PlaybackStatus::idle};
+
+    // Llamar solo con el callback de audio detenido.
+    void reset(const float* data, size_t sample_count);
+};
+
+// Núcleo puro del callback de audio: escribe hasta `frame_count` frames en
+// `output`, avanza la posición y marca `finished` al llegar al final del
+// buffer (rellenando con silencio). Sin locks, allocations ni syscalls.
+void render_playback(PlaybackState& state, float* output, size_t frame_count, std::uint32_t channels);
+
+} // namespace ohs::audio

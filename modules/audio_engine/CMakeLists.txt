@@ -1,6 +1,7 @@
 add_library(audio_engine STATIC
     src/audio_engine.cpp
     src/device_selection.cpp
+    src/playback_core.cpp
     src/wav_loader.cpp
     src/miniaudio_impl.cpp
 )
