@@ -53,3 +53,24 @@ TEST(AudioEngine, DestructorClosesCleanly)
     AudioEngine fresh;
     EXPECT_TRUE(fresh.init(Backend::null).has_value());
 }
+
+TEST(AudioEngine, ListDevicesWithoutInitFails)
+{
+    AudioEngine engine;
+    const auto result = engine.list_devices();
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), AudioError::not_initialized);
+}
+
+TEST(AudioEngine, ListDevicesWithNullBackendReturnsDevices)
+{
+    AudioEngine engine;
+    ASSERT_TRUE(engine.init(Backend::null).has_value());
+    const auto devices = engine.list_devices();
+    ASSERT_TRUE(devices.has_value());
+    EXPECT_GE(devices->size(), 1u);
+    for (const auto& device : *devices) {
+        EXPECT_FALSE(device.name.empty());
+        EXPECT_FALSE(device.backend_id.empty());
+    }
+}
