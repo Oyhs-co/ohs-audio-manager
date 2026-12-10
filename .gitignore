@@ -1,0 +1,8 @@
+build/
+out/
+.cache/
+compile_commands.json
+CMakeLists.txt.user
+*.user
+.vs/
+.vscode/
