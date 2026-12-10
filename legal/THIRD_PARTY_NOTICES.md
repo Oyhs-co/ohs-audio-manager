@@ -15,6 +15,12 @@ Este software utiliza componentes de terceros cuyos avisos se reproducen o refer
 - Licencia: BSD-3-Clause
 - Resumen de obligaciones: conservar el aviso de copyright y la cláusula de exención en cualquier redistribución del código de la herramienta de pruebas. Es una dependencia de desarrollo: no se distribuye en los binarios de la aplicación.
 
+## miniaudio 0.11.26
+
+- Proyecto: https://github.com/mackron/miniaudio
+- Licencia: dominio público o MIT No Attribution (MIT-0), a elección del usuario del software.
+- Resumen de obligaciones: ninguna exigida por MIT-0; se mantiene este aviso por trazabilidad.
+
 ## Librerías incluidas y compiladas por wxWidgets
 
 zlib, libpng, libjpeg (IJG), libtiff, expat, pcre2, sqlite3 y otras utilidades incluidas en el árbol de wxWidgets bajo sus licencias permisivas originales. El detalle se auditará con ScanCode Toolkit antes de la primera distribución.

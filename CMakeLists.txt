@@ -31,7 +31,18 @@ FetchContent_Declare(googletest
 )
 FetchContent_MakeAvailable(googletest)
 
+# VS-01.1: miniaudio (registrado en legal/DEPENDENCY_LICENSES.md). Header-only.
+FetchContent_Declare(miniaudio
+    GIT_REPOSITORY https://github.com/mackron/miniaudio.git
+    GIT_TAG 0.11.26
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(miniaudio)
+add_library(miniaudio_headers INTERFACE)
+target_include_directories(miniaudio_headers INTERFACE ${miniaudio_SOURCE_DIR})
+
 enable_testing()
 
 add_subdirectory(apps/desktop)
+add_subdirectory(modules/audio_engine)
 add_subdirectory(tests/unit)

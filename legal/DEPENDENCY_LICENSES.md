@@ -26,6 +26,17 @@ Estado: inventario inicial (VS-00.4). Auditoría completa con ScanCode Toolkit p
 - **Forma de integración:** CMake FetchContent, compilación desde fuente; solo se enlaza en los ejecutables de prueba, no en la aplicación distribuida.
 - **Redistribución:** al ser una dependencia de tiempo de desarrollo (no se distribuye con la aplicación), no genera obligaciones sobre los binarios finales.
 
+## miniaudio
+
+- **Nombre y versión exacta:** miniaudio 0.11.26 (tag `0.11.26`, release 2026-10-31)
+- **URL del proyecto original:** https://github.com/mackron/miniaudio
+- **Identificador SPDX:** `MIT-0` (alternativa elegida; el proyecto ofrece también dedicación al dominio público — Unlicense)
+- **Licencia y texto aplicable:** MIT No Attribution / dominio público, a elección. Texto en `LICENSE` del repositorio de miniaudio.
+- **Modificaciones locales:** ninguna (consumido por tag, sin parches).
+- **Dependencias transitivas relevantes:** ninguna (header-only, autocontenido).
+- **Forma de integración:** CMake FetchContent; la implementación amalgamada se compila en un único TU dentro de `modules/audio_engine`.
+- **Redistribución:** sin obligaciones de aviso exigidas (MIT-0); se incluye el aviso de todos modos en THIRD_PARTY_NOTICES.md por buenas prácticas.
+
 ## Toolchains y herramientas de build
 
 CMake, MSVC, GCC y Ninja se usan solo para compilar; no se redistribuyen con la aplicación. Sus licencias no generan obligaciones sobre los binarios resultantes. GitHub Actions se rige por sus términos de servicio.
