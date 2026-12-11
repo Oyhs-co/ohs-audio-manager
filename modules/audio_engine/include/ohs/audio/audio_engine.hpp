@@ -98,6 +98,10 @@ public:
     [[nodiscard]] float cue_level_left() const noexcept;
     [[nodiscard]] float cue_level_right() const noexcept;
 
+    // Limitador de seguridad del bus master (VS-02.8): techo fijo 0.95, on por defecto.
+    void set_limiter_enabled(bool enabled) noexcept;
+    [[nodiscard]] bool limiter_enabled() const noexcept;
+
     [[nodiscard]] bool device_lost() const noexcept;
     [[nodiscard]] float level_left() const noexcept;  // pico de la mezcla master
     [[nodiscard]] float level_right() const noexcept;

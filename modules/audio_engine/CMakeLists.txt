@@ -6,6 +6,9 @@ add_library(audio_engine STATIC
     src/miniaudio_impl.cpp
 )
 target_include_directories(audio_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+# Los símbolos de mixer/dsp los resuelve el ejecutable final (librerías estáticas).
+target_include_directories(audio_engine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../mixer_engine/include
+                                                ${CMAKE_CURRENT_SOURCE_DIR}/../dsp_engine/include)
 target_link_libraries(audio_engine PRIVATE miniaudio_headers mixer_engine)
 target_compile_features(audio_engine PUBLIC cxx_std_23)
 

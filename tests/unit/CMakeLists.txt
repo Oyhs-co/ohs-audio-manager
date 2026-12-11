@@ -5,6 +5,7 @@ add_executable(unit_tests
     wav_loader_test.cpp
     mixer_test.cpp
     dsp_test.cpp
+    limiter_test.cpp
     playback_service_test.cpp
     deck_test.cpp
 )

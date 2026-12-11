@@ -1,5 +1,6 @@
 #include <ohs/audio/audio_engine.hpp>
 
+#include <ohs/dsp/limiter.hpp>
 #include <ohs/mix/mixer.hpp>
 
 #include <miniaudio.h>
@@ -53,6 +54,7 @@ AudioDeviceInfo make_device_info(const ma_device_info& info)
 struct EngineTelemetry
 {
     ohs::mix::Mixer mixer;
+    ohs::dsp::Limiter limiter;
     std::atomic<float> master_gain{1.0F};
     std::atomic<float> level_left{0.0F};
     std::atomic<float> level_right{0.0F};
@@ -72,6 +74,10 @@ void playback_data_callback(ma_device* device, void* output, const void* /*input
     const auto peaks = telemetry->mixer.render(telemetry->master_gain.load(std::memory_order_relaxed),
                                                static_cast<float*>(output), telemetry->cue_buffer.data(),
                                                frames, device->playback.channels);
+    auto* samples = static_cast<float*>(output);
+    for (ma_uint32 i = 0; i < frame_count * device->playback.channels; ++i) {
+        samples[i] = telemetry->limiter.process(samples[i], i % device->playback.channels);
+    }
     telemetry->level_left.store(peaks.master.left, std::memory_order_relaxed);
     telemetry->level_right.store(peaks.master.right, std::memory_order_relaxed);
     telemetry->cue_level_left.store(peaks.cue.left, std::memory_order_relaxed);
@@ -372,6 +378,16 @@ float AudioEngine::cue_level_left() const noexcept
 float AudioEngine::cue_level_right() const noexcept
 {
     return impl_->telemetry.cue_level_right.load(std::memory_order_relaxed);
+}
+
+void AudioEngine::set_limiter_enabled(bool enabled) noexcept
+{
+    impl_->telemetry.limiter.set_enabled(enabled);
+}
+
+bool AudioEngine::limiter_enabled() const noexcept
+{
+    return impl_->telemetry.limiter.enabled();
 }
 
 bool AudioEngine::device_lost() const noexcept

@@ -117,6 +117,16 @@ bool PlaybackService::channel_cue(int deck_index) const noexcept
     return engine_.channel_cue(deck_index);
 }
 
+void PlaybackService::set_limiter_enabled(bool enabled) noexcept
+{
+    engine_.set_limiter_enabled(enabled);
+}
+
+bool PlaybackService::limiter_enabled() const noexcept
+{
+    return engine_.limiter_enabled();
+}
+
 PlaybackView PlaybackService::snapshot(int deck_index) const noexcept
 {
     const ohs::deck::Deck& selected = deck(deck_index);

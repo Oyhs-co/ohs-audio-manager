@@ -125,6 +125,12 @@ public:
         cue_checkbox_->Bind(wxEVT_CHECKBOX, [this](auto&) { OnCueChanged(); });
         sizer->Add(cue_checkbox_, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
+        // Limitador de seguridad del master (VS-02.8): on por defecto, techo fijo.
+        limiter_checkbox_ = new wxCheckBox(panel, wxID_ANY, "Limitador de seguridad (master)");
+        limiter_checkbox_->SetValue(service_.limiter_enabled());
+        limiter_checkbox_->Bind(wxEVT_CHECKBOX, [this](auto&) { OnLimiterChanged(); });
+        sizer->Add(limiter_checkbox_, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+
         sizer->Add(status_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
         panel->SetSizer(sizer);
 
@@ -307,6 +313,13 @@ private:
         service_.set_channel_cue(SelectedDeck(), cue_checkbox_->GetValue());
     }
 
+    void OnLimiterChanged()
+    {
+        service_.set_limiter_enabled(limiter_checkbox_->GetValue());
+        config_.Write("audio/limiter", limiter_checkbox_->GetValue() ? 1 : 0);
+        config_.Flush();
+    }
+
     void OnFaderChanged(int deck_index, wxSlider* slider)
     {
         const int percent = slider->GetValue();
@@ -421,6 +434,7 @@ private:
     wxSlider* crossfader_slider_ = nullptr;
     std::array<wxSlider*, ohs::dsp::ThreeBandEq::kBandCount> eq_sliders_{};
     wxCheckBox* cue_checkbox_ = nullptr;
+    wxCheckBox* limiter_checkbox_ = nullptr;
     wxGauge* level_left_gauge_ = nullptr;
     wxGauge* level_right_gauge_ = nullptr;
     wxRadioBox* deck_selector_ = nullptr;
@@ -452,6 +466,7 @@ public:
         service_.set_channel_gain(0, static_cast<float>(config_->Read("audio/fader_a", 100)) / 100.0F);
         service_.set_channel_gain(1, static_cast<float>(config_->Read("audio/fader_b", 100)) / 100.0F);
         service_.set_crossfader(static_cast<float>(config_->Read("audio/crossfader", 50)) / 100.0F);
+        service_.set_limiter_enabled(config_->Read("audio/limiter", 1) != 0);
         for (int deck_index = 0; deck_index < 2; ++deck_index) {
             const wxString deck_key = deck_index == 1 ? "b" : "a";
             for (int band = 0; band < ohs::dsp::ThreeBandEq::kBandCount; ++band) {

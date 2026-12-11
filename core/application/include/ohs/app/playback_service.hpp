@@ -73,6 +73,10 @@ public:
     void set_channel_cue(int deck_index, bool enabled) noexcept;
     [[nodiscard]] bool channel_cue(int deck_index) const noexcept;
 
+    // Limitador de seguridad del master (VS-02.8): techo fijo 0.95.
+    void set_limiter_enabled(bool enabled) noexcept;
+    [[nodiscard]] bool limiter_enabled() const noexcept;
+
     // Telemetría para presentación (VS-01.8): solo lectura de atómicos.
     [[nodiscard]] PlaybackView snapshot(int deck_index) const noexcept;
 
