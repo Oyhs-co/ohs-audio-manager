@@ -70,6 +70,14 @@ std::expected<void, PlaybackCommandError> PlaybackService::stop()
     return {};
 }
 
+std::expected<void, PlaybackCommandError> PlaybackService::recover(const std::string& hint_id)
+{
+    if (auto result = engine_.recover_output(hint_id); !result.has_value()) {
+        return map_command_error(result.error());
+    }
+    return {};
+}
+
 void PlaybackService::set_volume(float gain) noexcept
 {
     engine_.set_volume(gain);
@@ -88,6 +96,7 @@ PlaybackView PlaybackService::snapshot() const noexcept
     view.duration_seconds = track_.has_value() ? track_->duration_seconds : 0.0;
     view.level_left = engine_.level_left();
     view.level_right = engine_.level_right();
+    view.device_lost = engine_.device_lost();
     view.track_name = track_name_;
     return view;
 }

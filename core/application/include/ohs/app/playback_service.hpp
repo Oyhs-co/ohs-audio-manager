@@ -28,6 +28,7 @@ struct PlaybackView
     double duration_seconds{0.0};
     float level_left{0.0F};
     float level_right{0.0F};
+    bool device_lost{false};
     std::string track_name;
 };
 
@@ -48,6 +49,9 @@ public:
     [[nodiscard]] std::expected<void, PlaybackCommandError> pause();
     [[nodiscard]] std::expected<void, PlaybackCommandError> resume();
     [[nodiscard]] std::expected<void, PlaybackCommandError> stop();
+
+    // Recuperación tras pérdida de dispositivo (VS-01.9). Hilo de UI.
+    [[nodiscard]] std::expected<void, PlaybackCommandError> recover(const std::string& hint_id = {});
 
     // Volumen [0,1]; el motor recorta valores fuera de rango. No puede fallar.
     void set_volume(float gain) noexcept;

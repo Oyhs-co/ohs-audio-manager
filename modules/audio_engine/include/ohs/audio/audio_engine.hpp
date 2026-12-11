@@ -30,6 +30,7 @@ enum class AudioError
     playback_invalid,
     playback_start_failed,
     invalid_transition,
+    recovery_failed,
 };
 
 // Capacidades que el backend realmente expone; 0 en canales o sample rates = sin restricción reportada.
@@ -77,7 +78,12 @@ public:
     [[nodiscard]] std::expected<void, AudioError> resume();
     [[nodiscard]] std::expected<void, AudioError> stop();
 
+    // Recuperación tras pérdida de dispositivo (VS-01.9): intenta el id indicado,
+    // luego el último válido y finalmente el predeterminado. Hilo de UI.
+    [[nodiscard]] std::expected<void, AudioError> recover_output(const std::string& hint_id = {});
+
     [[nodiscard]] PlaybackStatus playback_status() const noexcept;
+    [[nodiscard]] bool device_lost() const noexcept;
     [[nodiscard]] std::uint64_t playback_position_frames() const noexcept;
     [[nodiscard]] float level_left() const noexcept;
     [[nodiscard]] float level_right() const noexcept;

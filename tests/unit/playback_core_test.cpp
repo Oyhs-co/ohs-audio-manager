@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <atomic>
 
 namespace {
 
@@ -127,6 +128,29 @@ TEST(PlaybackCore, LevelsZeroWhenNotPlaying)
 
     EXPECT_FLOAT_EQ(state.level_left.load(), 0.0F);
     EXPECT_FLOAT_EQ(state.level_right.load(), 0.0F);
+}
+
+TEST(PlaybackCore, StoppedWhilePlayingMarksDeviceLost)
+{
+    ohs::audio::PlaybackState state;
+    state.status.store(ohs::audio::PlaybackStatus::playing);
+    std::atomic<bool> lost{false};
+
+    ohs::audio::process_device_notification(state, lost, ohs::audio::DeviceEventType::stopped);
+    EXPECT_TRUE(lost.load());
+}
+
+TEST(PlaybackCore, StoppedWhilePausedIsNotDeviceLoss)
+{
+    ohs::audio::PlaybackState state;
+    state.status.store(ohs::audio::PlaybackStatus::paused);
+    std::atomic<bool> lost{false};
+
+    ohs::audio::process_device_notification(state, lost, ohs::audio::DeviceEventType::stopped);
+    EXPECT_FALSE(lost.load());
+
+    ohs::audio::process_device_notification(state, lost, ohs::audio::DeviceEventType::rerouted);
+    EXPECT_FALSE(lost.load());
 }
 
 TEST(PlaybackCore, EndOfFileMarksFinishedAndPadsSilence)

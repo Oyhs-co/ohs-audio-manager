@@ -203,6 +203,23 @@ private:
     void PollPlaybackStatus()
     {
         const auto view = service_.snapshot();
+
+        // Recuperación automática ante pérdida de dispositivo (VS-01.9), en hilo de UI.
+        if (view.device_lost && !device_lost_handled_) {
+            device_lost_handled_ = true;
+            wxMessageBox("Se perdió el dispositivo de salida; intentando recuperar...",
+                         wxString(ohs::app_title()), wxOK | wxICON_WARNING);
+            const wxString saved = config_.Read("audio/output_device_id", wxString());
+            if (service_.recover(saved.ToStdString()).has_value()) {
+                UpdateDeviceStatus(true);
+            } else {
+                status_->SetLabel("Sin salida de audio (fallo de dispositivo). "
+                                  "Pulsa 'Usar dispositivo' para reintentar.");
+            }
+        } else if (!view.device_lost) {
+            device_lost_handled_ = false;
+        }
+
         const wxString track = wxString::FromUTF8(view.track_name);
 
         // Suavizado visual del medidor: decaimiento en la presentación, no en el motor.
@@ -271,6 +288,7 @@ private:
     std::vector<ohs::audio::AudioDeviceInfo> devices_;
     wxTimer status_timer_;
     std::atomic_bool loading_{false};
+    bool device_lost_handled_ = false;
     // Declarado último: se destruye (y espera) al worker antes que los demás miembros.
     std::optional<std::jthread> load_thread_;
 };

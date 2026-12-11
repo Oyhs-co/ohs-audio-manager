@@ -265,6 +265,47 @@ TEST(AudioEngine, PositionAndLevelTelemetryWithNullDevice)
     EXPECT_FLOAT_EQ(engine.level_left(), 0.0F);
 }
 
+TEST(AudioEngine, RecoveryFallsBackToDefaultDevice)
+{
+    AudioEngine engine;
+    ASSERT_TRUE(engine.init(Backend::null).has_value());
+    // Recuperar con un id inexistente debe caer al predeterminado y abrir.
+    ASSERT_TRUE(engine.recover_output("deadbeef").has_value());
+    EXPECT_TRUE(engine.is_output_open());
+    EXPECT_FALSE(engine.device_lost());
+}
+
+TEST(AudioEngine, RecoveryReopensLastValidDevice)
+{
+    AudioEngine engine;
+    ASSERT_TRUE(engine.init(Backend::null).has_value());
+    ASSERT_TRUE(engine.open_output().has_value());
+    const auto last_id = engine.active_device()->backend_id;
+    ASSERT_TRUE(engine.close_output().has_value());
+
+    ASSERT_TRUE(engine.recover_output().has_value());
+    ASSERT_TRUE(engine.active_device().has_value());
+    EXPECT_EQ(engine.active_device()->backend_id, last_id);
+}
+
+TEST(AudioEngine, ShutdownWhilePlayingIsClean)
+{
+    AudioEngine engine;
+    ASSERT_TRUE(engine.init(Backend::null).has_value());
+    ASSERT_TRUE(engine.open_output().has_value());
+
+    ohs::audio::DecodedAudio audio;
+    audio.channels = 2;
+    audio.sample_rate = 48000;
+    audio.samples.assign(48000 * 2, 0.25F);
+    ASSERT_TRUE(engine.play(audio).has_value());
+
+    ASSERT_TRUE(engine.shutdown().has_value());
+    EXPECT_FALSE(engine.is_initialized());
+    EXPECT_FALSE(engine.is_output_open());
+    EXPECT_EQ(engine.playback_status(), ohs::audio::PlaybackStatus::idle);
+}
+
 TEST(AudioEngine, InvalidTransitionsFail)
 {
     AudioEngine engine;

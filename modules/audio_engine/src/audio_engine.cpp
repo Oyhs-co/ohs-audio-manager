@@ -49,6 +49,12 @@ AudioDeviceInfo make_device_info(const ma_device_info& info)
 
 } // namespace
 
+struct DeviceTelemetry
+{
+    PlaybackState playback;
+    std::atomic<bool> device_lost{false};
+};
+
 struct AudioEngine::Impl
 {
     ma_context context{};
@@ -57,16 +63,38 @@ struct AudioEngine::Impl
     bool device_valid{false};
     bool device_started{false};
     AudioDeviceInfo active{};
-    PlaybackState playback; // `samples` solo se escribe con el callback detenido
+    DeviceTelemetry telemetry;
+    std::string last_output_id; // último dispositivo abierto con éxito (para recuperación)
 };
 
 // Callback de audio (§6.1): solo lecturas atómicas + copia; sin locks ni allocations.
 // Toda la lógica vive en render_playback (núcleo puro, testeado sin dispositivo).
-// pUserData apunta al PlaybackState público, no al Impl privado.
 void playback_data_callback(ma_device* device, void* output, const void* /*input*/, ma_uint32 frame_count)
 {
-    auto* state = static_cast<PlaybackState*>(device->pUserData);
-    render_playback(*state, static_cast<float*>(output), frame_count, device->playback.channels);
+    auto* telemetry = static_cast<DeviceTelemetry*>(device->pUserData);
+    render_playback(telemetry->playback, static_cast<float*>(output), frame_count, device->playback.channels);
+}
+
+// Notificaciones de dispositivo (VS-01.9): solo escrituras atómicas.
+void device_notification_callback(const ma_device_notification* notification)
+{
+    auto* telemetry = static_cast<DeviceTelemetry*>(notification->pDevice->pUserData);
+    DeviceEventType event = DeviceEventType::other;
+    switch (notification->type) {
+    case ma_device_notification_type_started:
+        event = DeviceEventType::started;
+        break;
+    case ma_device_notification_type_stopped:
+        event = DeviceEventType::stopped;
+        break;
+    case ma_device_notification_type_rerouted:
+        event = DeviceEventType::rerouted;
+        break;
+    default:
+        event = DeviceEventType::other;
+        break;
+    }
+    process_device_notification(telemetry->playback, telemetry->device_lost, event);
 }
 
 AudioEngine::AudioEngine()
@@ -111,8 +139,8 @@ std::expected<void, AudioError> AudioEngine::shutdown()
         ma_device_uninit(&impl_->device);
         impl_->device_valid = false;
         impl_->device_started = false;
-        impl_->playback.read_frame.store(0, std::memory_order_relaxed);
-        impl_->playback.status.store(PlaybackStatus::idle, std::memory_order_release);
+        impl_->telemetry.playback.read_frame.store(0, std::memory_order_relaxed);
+        impl_->telemetry.playback.status.store(PlaybackStatus::idle, std::memory_order_release);
         impl_->active = {};
     }
     ma_context_uninit(&impl_->context);
@@ -201,16 +229,19 @@ std::expected<void, AudioError> AudioEngine::open_output(const std::string& back
     config.sampleRate = 48000; // §14.2: salida estéreo 48 kHz como base de validación
     config.playback.pDeviceID = &chosen->id;
     config.dataCallback = playback_data_callback;
-    config.pUserData = &impl_->playback;
+    config.notificationCallback = device_notification_callback;
+    config.pUserData = &impl_->telemetry;
 
     if (ma_device_init(&impl_->context, &config, &impl_->device) != MA_SUCCESS) {
         return std::unexpected(AudioError::output_open_failed);
     }
     impl_->device_valid = true;
     impl_->device_started = false;
-    impl_->playback.read_frame.store(0, std::memory_order_relaxed);
-    impl_->playback.status.store(PlaybackStatus::idle, std::memory_order_release);
+    impl_->telemetry.playback.read_frame.store(0, std::memory_order_relaxed);
+    impl_->telemetry.playback.status.store(PlaybackStatus::idle, std::memory_order_release);
+    impl_->telemetry.device_lost.store(false, std::memory_order_release);
     impl_->active = make_device_info(*chosen);
+    impl_->last_output_id = impl_->active.backend_id;
     return {};
 }
 
@@ -225,8 +256,8 @@ std::expected<void, AudioError> AudioEngine::close_output()
     ma_device_uninit(&impl_->device);
     impl_->device_valid = false;
     impl_->device_started = false;
-    impl_->playback.read_frame.store(0, std::memory_order_relaxed);
-    impl_->playback.status.store(PlaybackStatus::idle, std::memory_order_release);
+    impl_->telemetry.playback.read_frame.store(0, std::memory_order_relaxed);
+    impl_->telemetry.playback.status.store(PlaybackStatus::idle, std::memory_order_release);
     impl_->active = {};
     return {};
 }
@@ -262,10 +293,10 @@ std::expected<void, AudioError> AudioEngine::play(const DecodedAudio& audio)
         ma_device_stop(&impl_->device);
         impl_->device_started = false;
     }
-    impl_->playback.reset(audio.samples.data(), audio.samples.size());
+    impl_->telemetry.playback.reset(audio.samples.data(), audio.samples.size());
 
     if (ma_device_start(&impl_->device) != MA_SUCCESS) {
-        impl_->playback.status.store(PlaybackStatus::idle, std::memory_order_release);
+        impl_->telemetry.playback.status.store(PlaybackStatus::idle, std::memory_order_release);
         return std::unexpected(AudioError::playback_start_failed);
     }
     impl_->device_started = true;
@@ -274,22 +305,47 @@ std::expected<void, AudioError> AudioEngine::play(const DecodedAudio& audio)
 
 PlaybackStatus AudioEngine::playback_status() const noexcept
 {
-    return impl_->playback.status.load(std::memory_order_acquire);
+    return impl_->telemetry.playback.status.load(std::memory_order_acquire);
 }
 
 std::uint64_t AudioEngine::playback_position_frames() const noexcept
 {
-    return impl_->playback.read_frame.load(std::memory_order_relaxed);
+    return impl_->telemetry.playback.read_frame.load(std::memory_order_relaxed);
 }
 
 float AudioEngine::level_left() const noexcept
 {
-    return impl_->playback.level_left.load(std::memory_order_relaxed);
+    return impl_->telemetry.playback.level_left.load(std::memory_order_relaxed);
 }
 
 float AudioEngine::level_right() const noexcept
 {
-    return impl_->playback.level_right.load(std::memory_order_relaxed);
+    return impl_->telemetry.playback.level_right.load(std::memory_order_relaxed);
+}
+
+std::expected<void, AudioError> AudioEngine::recover_output(const std::string& hint_id)
+{
+    if (!impl_->context_valid) {
+        return std::unexpected(AudioError::not_initialized);
+    }
+
+    // Cadena de recuperación (§7.1): hint → último válido → predeterminado.
+    if (!hint_id.empty() && open_output(hint_id).has_value()) {
+        return {};
+    }
+    if (!impl_->last_output_id.empty() && open_output(impl_->last_output_id).has_value()) {
+        return {};
+    }
+    if (open_output().has_value()) {
+        return {};
+    }
+    impl_->telemetry.device_lost.store(true, std::memory_order_release);
+    return std::unexpected(AudioError::recovery_failed);
+}
+
+bool AudioEngine::device_lost() const noexcept
+{
+    return impl_->telemetry.device_lost.load(std::memory_order_acquire);
 }
 
 void AudioEngine::set_volume(float gain) noexcept
@@ -300,12 +356,12 @@ void AudioEngine::set_volume(float gain) noexcept
     } else if (gain > 1.0F) {
         gain = 1.0F;
     }
-    impl_->playback.gain.store(gain, std::memory_order_relaxed);
+    impl_->telemetry.playback.gain.store(gain, std::memory_order_relaxed);
 }
 
 float AudioEngine::volume() const noexcept
 {
-    return impl_->playback.gain.load(std::memory_order_acquire);
+    return impl_->telemetry.playback.gain.load(std::memory_order_acquire);
 }
 
 std::expected<void, AudioError> AudioEngine::pause()
@@ -316,15 +372,16 @@ std::expected<void, AudioError> AudioEngine::pause()
     if (!impl_->device_valid) {
         return std::unexpected(AudioError::output_not_open);
     }
-    if (impl_->playback.status.load(std::memory_order_acquire) != PlaybackStatus::playing) {
+    if (impl_->telemetry.playback.status.load(std::memory_order_acquire) != PlaybackStatus::playing) {
         return std::unexpected(AudioError::invalid_transition);
     }
-    // Detener el dispositivo congela el callback y con él la posición (read_frame).
+    // El estado se marca ANTES de detener el dispositivo: así la notificación
+    // `stopped` que llega al parar no se confunde con una pérdida real (VS-01.9).
+    impl_->telemetry.playback.status.store(PlaybackStatus::paused, std::memory_order_release);
     ma_device_stop(&impl_->device);
     impl_->device_started = false;
-    impl_->playback.level_left.store(0.0F, std::memory_order_relaxed);
-    impl_->playback.level_right.store(0.0F, std::memory_order_relaxed);
-    impl_->playback.status.store(PlaybackStatus::paused, std::memory_order_release);
+    impl_->telemetry.playback.level_left.store(0.0F, std::memory_order_relaxed);
+    impl_->telemetry.playback.level_right.store(0.0F, std::memory_order_relaxed);
     return {};
 }
 
@@ -336,14 +393,14 @@ std::expected<void, AudioError> AudioEngine::resume()
     if (!impl_->device_valid) {
         return std::unexpected(AudioError::output_not_open);
     }
-    if (impl_->playback.status.load(std::memory_order_acquire) != PlaybackStatus::paused) {
+    if (impl_->telemetry.playback.status.load(std::memory_order_acquire) != PlaybackStatus::paused) {
         return std::unexpected(AudioError::invalid_transition);
     }
     if (ma_device_start(&impl_->device) != MA_SUCCESS) {
         return std::unexpected(AudioError::playback_start_failed);
     }
     impl_->device_started = true;
-    impl_->playback.status.store(PlaybackStatus::playing, std::memory_order_release);
+    impl_->telemetry.playback.status.store(PlaybackStatus::playing, std::memory_order_release);
     return {};
 }
 
@@ -355,17 +412,17 @@ std::expected<void, AudioError> AudioEngine::stop()
     if (!impl_->device_valid) {
         return std::unexpected(AudioError::output_not_open);
     }
-    if (impl_->playback.status.load(std::memory_order_acquire) == PlaybackStatus::idle) {
+    if (impl_->telemetry.playback.status.load(std::memory_order_acquire) == PlaybackStatus::idle) {
         return std::unexpected(AudioError::invalid_transition);
     }
+    impl_->telemetry.playback.status.store(PlaybackStatus::idle, std::memory_order_release);
     if (impl_->device_started) {
         ma_device_stop(&impl_->device);
         impl_->device_started = false;
     }
-    impl_->playback.read_frame.store(0, std::memory_order_relaxed);
-    impl_->playback.level_left.store(0.0F, std::memory_order_relaxed);
-    impl_->playback.level_right.store(0.0F, std::memory_order_relaxed);
-    impl_->playback.status.store(PlaybackStatus::idle, std::memory_order_release);
+    impl_->telemetry.playback.read_frame.store(0, std::memory_order_relaxed);
+    impl_->telemetry.playback.level_left.store(0.0F, std::memory_order_relaxed);
+    impl_->telemetry.playback.level_right.store(0.0F, std::memory_order_relaxed);
     return {};
 }
 

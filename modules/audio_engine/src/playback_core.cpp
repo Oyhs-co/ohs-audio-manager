@@ -63,4 +63,12 @@ void render_playback(PlaybackState& state, float* output, size_t frame_count, st
     state.read_frame.store(src / stride, std::memory_order_relaxed);
 }
 
+void process_device_notification(PlaybackState& playback, std::atomic<bool>& device_lost, DeviceEventType event)
+{
+    if (event == DeviceEventType::stopped
+        && playback.status.load(std::memory_order_acquire) == PlaybackStatus::playing) {
+        device_lost.store(true, std::memory_order_release);
+    }
+}
+
 } // namespace ohs::audio
