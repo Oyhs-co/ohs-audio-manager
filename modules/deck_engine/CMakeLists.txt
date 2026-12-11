@@ -2,7 +2,7 @@ add_library(deck_engine STATIC
     src/deck.cpp
 )
 target_include_directories(deck_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(deck_engine PUBLIC audio_engine)
+target_link_libraries(deck_engine PUBLIC audio_engine dsp_engine)
 target_compile_features(deck_engine PUBLIC cxx_std_23)
 
 if(MSVC)

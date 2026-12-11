@@ -62,6 +62,16 @@ inline float clamp_gain(float gain) noexcept
     return gain > 1.0F ? 1.0F : gain;
 }
 
+// Procesador por canal en la ruta de un deck (VS-02.6: EQ). Implementado por
+// dsp_engine; el núcleo solo conoce la interfaz. El procesador es dueño de su
+// estado de filtro (solo el callback lo toca) y debe ser tiempo-real-seguro:
+// sin locks ni allocations en process().
+struct ChannelProcessor
+{
+    virtual ~ChannelProcessor() = default;
+    [[nodiscard]] virtual float process(float sample, std::uint32_t channel) noexcept = 0;
+};
+
 struct MixPeaks
 {
     float left{0.0F};
@@ -73,8 +83,8 @@ struct MixPeaks
 // misma longitud que `sources`. Devuelve los picos del bloque final por canal.
 // Sin locks ni allocations.
 [[nodiscard]] MixPeaks render_channels(std::span<const PlaybackSlot> sources, std::span<const float> gains,
-                                       float master_gain, float* output, size_t frame_count,
-                                       std::uint32_t channels);
+                                       std::span<ChannelProcessor* const> processors, float master_gain,
+                                       float* output, size_t frame_count, std::uint32_t channels);
 
 // Procesa una notificación de dispositivo (VS-01.9). Tiempo-real-seguro: solo
 // escrituras atómicas. Regla de pérdida: `stopped` con algún deck `playing`

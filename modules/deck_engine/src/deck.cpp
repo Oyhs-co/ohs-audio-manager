@@ -6,7 +6,7 @@ Deck::Deck(std::string id, ohs::audio::AudioEngine& engine)
     : id_(std::move(id))
     , engine_(engine)
 {
-    engine_.register_deck(state_);
+    engine_.register_deck(state_, &eq_);
 }
 
 Deck::~Deck()
@@ -75,6 +75,16 @@ void Deck::set_volume(float gain) noexcept
 float Deck::volume() const noexcept
 {
     return state_.gain.load(std::memory_order_acquire);
+}
+
+void Deck::set_band_gain(int band, float gain) noexcept
+{
+    eq_.set_band_gain(band, gain);
+}
+
+float Deck::band_gain(int band) const noexcept
+{
+    return eq_.band_gain(band);
 }
 
 const std::string& Deck::id() const noexcept

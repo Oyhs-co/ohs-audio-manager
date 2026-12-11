@@ -30,6 +30,11 @@ public:
     // Vincula una fuente a un canal; false si el canal ya está ocupado.
     [[nodiscard]] bool bind(int channel_index, ohs::audio::PlaybackState& source);
 
+    // Ídem, con procesador por canal (VS-02.6: EQ del deck). `processor` debe
+    // sobrevivir mientras esté vinculado.
+    [[nodiscard]] bool bind(int channel_index, ohs::audio::PlaybackState& source,
+                            ohs::audio::ChannelProcessor* processor);
+
     // Desvincula el canal si su fuente es exactamente `source`.
     void unbind(int channel_index, ohs::audio::PlaybackState& source);
 
@@ -55,6 +60,7 @@ private:
 
     std::array<ohs::audio::PlaybackSlot, kMixerChannelCount> sources_{};
     std::array<std::atomic<float>, kMixerChannelCount> gains_{};
+    std::array<std::atomic<ohs::audio::ChannelProcessor*>, kMixerChannelCount> processors_{};
     std::atomic<float> crossfader_position_{0.5F};
     std::atomic<int> crossfader_curve_{static_cast<int>(CrossfadeCurve::constant_power)};
 };

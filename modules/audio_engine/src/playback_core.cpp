@@ -20,12 +20,12 @@ void PlaybackState::begin_playback(const float* data, size_t sample_count)
 
 namespace {
 
-// Suma el estado de un deck en output aplicando fader × trim; marca `finished`
-// al agotarse su buffer. El callback fija el buffer activo al inicio del
-// bloque: si el deck prepara otro track a mitad de bloque, este bloque termina
-// con el buffer viejo y no toca read_frame.
-void mix_state_into(PlaybackState& state, float fader_gain, float* output, size_t frame_count,
-                    std::uint32_t channels)
+// Suma el estado de un deck en output aplicando procesador (EQ) × fader × trim;
+// marca `finished` al agotarse su buffer. El callback fija el buffer activo al
+// inicio del bloque: si el deck prepara otro track a mitad de bloque, este
+// bloque termina con el buffer viejo y no toca read_frame.
+void mix_state_into(PlaybackState& state, float fader_gain, ChannelProcessor* processor, float* output,
+                    size_t frame_count, std::uint32_t channels)
 {
     if (state.status.load(std::memory_order_acquire) != PlaybackStatus::playing) {
         return;
@@ -41,8 +41,15 @@ void mix_state_into(PlaybackState& state, float fader_gain, float* output, size_
         const size_t count = std::min(remaining, total - src);
         const float gain = state.gain.load(std::memory_order_relaxed) * fader_gain;
         const float* first = samples.data() + src;
-        for (size_t i = 0; i < count; ++i) {
-            output[i] += first[i] * gain;
+        if (processor != nullptr) {
+            for (size_t i = 0; i < count; ++i) {
+                const auto channel = static_cast<std::uint32_t>(i % channels);
+                output[i] += processor->process(first[i], channel) * gain;
+            }
+        } else {
+            for (size_t i = 0; i < count; ++i) {
+                output[i] += first[i] * gain;
+            }
         }
         src += count;
         remaining -= count;
@@ -58,7 +65,8 @@ void mix_state_into(PlaybackState& state, float fader_gain, float* output, size_
 } // namespace
 
 MixPeaks render_channels(std::span<const PlaybackSlot> sources, std::span<const float> gains,
-                         float master_gain, float* output, size_t frame_count, std::uint32_t channels)
+                         std::span<ChannelProcessor* const> processors, float master_gain, float* output,
+                         size_t frame_count, std::uint32_t channels)
 {
     const size_t out_samples = frame_count * channels;
     std::fill_n(output, out_samples, 0.0F);
@@ -69,8 +77,9 @@ MixPeaks render_channels(std::span<const PlaybackSlot> sources, std::span<const 
         if (state == nullptr) {
             continue;
         }
+        ChannelProcessor* processor = c < processors.size() ? processors[c] : nullptr;
         // Ganancia de canal (fader) acumulada a la del deck (trim) en la suma.
-        mix_state_into(*state, gains[c], output, frame_count, channels);
+        mix_state_into(*state, gains[c], processor, output, frame_count, channels);
     }
 
     // Ganancia master y clamp; picos por canal de la señal final.

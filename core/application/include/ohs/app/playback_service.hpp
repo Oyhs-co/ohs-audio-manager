@@ -62,6 +62,10 @@ public:
     void set_crossfader(float position) noexcept;
     [[nodiscard]] float crossfader_position() const noexcept;
 
+    // EQ de tres bandas por deck (VS-02.6): banda 0 = graves, 1 = medios, 2 = agudos.
+    void set_eq_gain(int deck_index, int band, float gain) noexcept;
+    [[nodiscard]] float eq_gain(int deck_index, int band) const noexcept;
+
     // Telemetría para presentación (VS-01.8): solo lectura de atómicos.
     [[nodiscard]] PlaybackView snapshot(int deck_index) const noexcept;
 

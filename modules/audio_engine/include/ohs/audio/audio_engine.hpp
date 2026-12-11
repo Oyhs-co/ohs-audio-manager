@@ -73,8 +73,8 @@ public:
     [[nodiscard]] std::expected<void, AudioError> recover_output(const std::string& hint_id = {});
 
     // Registro de decks (VS-02.1): el callback renderiza hasta kMaxPlaybackSlots.
-    // `state` debe sobrevivir mientras esté registrado (hilo de UI).
-    [[nodiscard]] bool register_deck(PlaybackState& state);
+    // `state` y `processor` (si no es null) deben sobrevivir mientras estén registrados.
+    [[nodiscard]] bool register_deck(PlaybackState& state, ChannelProcessor* processor = nullptr);
     void unregister_deck(PlaybackState& state);
 
     // Volumen master [0,1]; recorta NaN/fuera de rango. Efecto inmediato.

@@ -3,6 +3,7 @@
 #include <ohs/audio/audio_engine.hpp>
 #include <ohs/audio/playback_core.hpp>
 #include <ohs/audio/wav_loader.hpp>
+#include <ohs/dsp/three_band_eq.hpp>
 
 #include <expected>
 #include <filesystem>
@@ -42,6 +43,11 @@ public:
     void set_volume(float gain) noexcept; // clamp [0,1]; volumen del deck, no del master
     [[nodiscard]] float volume() const noexcept;
 
+    // EQ de tres bandas del deck (VS-02.6): banda 0 = graves, 1 = medios, 2 = agudos.
+    // Ganancia [0,1]: 1 = neutro, 0 = banda a −24 dB. Clamp en el EQ.
+    void set_band_gain(int band, float gain) noexcept;
+    [[nodiscard]] float band_gain(int band) const noexcept;
+
     [[nodiscard]] const std::string& id() const noexcept;
     [[nodiscard]] bool has_track() const noexcept;
     [[nodiscard]] const std::string& track_name() const noexcept;
@@ -55,6 +61,7 @@ private:
     std::string id_;
     ohs::audio::AudioEngine& engine_;
     ohs::audio::PlaybackState state_;
+    ohs::dsp::ThreeBandEq eq_;
     std::optional<ohs::audio::DecodedAudio> track_;
     std::string track_name_;
 };

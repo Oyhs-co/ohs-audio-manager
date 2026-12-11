@@ -36,12 +36,23 @@ bool Mixer::index_valid(int channel_index) const noexcept
 
 bool Mixer::bind(int channel_index, ohs::audio::PlaybackState& source)
 {
+    return bind(channel_index, source, nullptr);
+}
+
+bool Mixer::bind(int channel_index, ohs::audio::PlaybackState& source,
+                 ohs::audio::ChannelProcessor* processor)
+{
     if (!index_valid(channel_index)) {
         return false;
     }
+    const size_t index = static_cast<size_t>(channel_index);
     ohs::audio::PlaybackState* expected = nullptr;
-    return sources_[static_cast<size_t>(channel_index)].state.compare_exchange_strong(
-        expected, &source, std::memory_order_release, std::memory_order_acquire);
+    if (!sources_[index].state.compare_exchange_strong(expected, &source, std::memory_order_release,
+                                                       std::memory_order_acquire)) {
+        return false;
+    }
+    processors_[index].store(processor, std::memory_order_release);
+    return true;
 }
 
 void Mixer::unbind(int channel_index, ohs::audio::PlaybackState& source)
@@ -57,9 +68,10 @@ void Mixer::unbind(int channel_index, ohs::audio::PlaybackState& source)
 
 void Mixer::unbind_source(ohs::audio::PlaybackState& source)
 {
-    for (auto& slot : sources_) {
-        if (slot.state.load(std::memory_order_acquire) == &source) {
-            slot.state.store(nullptr, std::memory_order_release);
+    for (size_t i = 0; i < sources_.size(); ++i) {
+        if (sources_[i].state.load(std::memory_order_acquire) == &source) {
+            sources_[i].state.store(nullptr, std::memory_order_release);
+            processors_[i].store(nullptr, std::memory_order_release);
         }
     }
 }
@@ -105,8 +117,10 @@ ohs::audio::MixPeaks Mixer::render(float master_gain, float* output, size_t fram
                                    std::uint32_t channels) const
 {
     std::array<float, kMixerChannelCount> gains{};
+    std::array<ohs::audio::ChannelProcessor*, kMixerChannelCount> processors{};
     for (size_t i = 0; i < gains.size(); ++i) {
         gains[i] = gains_[i].load(std::memory_order_relaxed);
+        processors[i] = processors_[i].load(std::memory_order_relaxed);
     }
     // Crossfader como factor adicional sobre los canales A/B (VS-02.5).
     float factor_a = 1.0F;
@@ -116,7 +130,8 @@ ohs::audio::MixPeaks Mixer::render(float master_gain, float* output, size_t fram
                       factor_a, factor_b);
     gains[0] *= factor_a;
     gains[1] *= factor_b;
-    return ohs::audio::render_channels(sources(), gains, master_gain, output, frame_count, channels);
+    return ohs::audio::render_channels(sources(), gains, processors, master_gain, output, frame_count,
+                                       channels);
 }
 
 } // namespace ohs::mix

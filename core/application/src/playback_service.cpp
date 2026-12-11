@@ -97,6 +97,16 @@ float PlaybackService::crossfader_position() const noexcept
     return engine_.crossfader_position();
 }
 
+void PlaybackService::set_eq_gain(int deck_index, int band, float gain) noexcept
+{
+    deck(deck_index).set_band_gain(band, gain);
+}
+
+float PlaybackService::eq_gain(int deck_index, int band) const noexcept
+{
+    return deck(deck_index).band_gain(band);
+}
+
 PlaybackView PlaybackService::snapshot(int deck_index) const noexcept
 {
     const ohs::deck::Deck& selected = deck(deck_index);

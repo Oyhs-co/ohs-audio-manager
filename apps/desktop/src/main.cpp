@@ -5,9 +5,11 @@
 #include <ohs/app/playback_service.hpp>
 #include <ohs/audio/audio_engine.hpp>
 #include <ohs/audio/device_selection.hpp>
+#include <ohs/dsp/three_band_eq.hpp>
 #include <ohs/version.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <filesystem>
 #include <memory>
@@ -87,6 +89,20 @@ public:
         crossfader_row->Add(new wxStaticText(panel, wxID_ANY, "B"), 0, wxALIGN_CENTRE_VERTICAL);
         sizer->Add(crossfader_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
+        // EQ de tres bandas del deck seleccionado (VS-02.6).
+        auto* eq_row = new wxBoxSizer(wxHORIZONTAL);
+        const wxString eq_labels[] = {"Graves:", "Medios:", "Agudos:"};
+        for (int band = 0; band < ohs::dsp::ThreeBandEq::kBandCount; ++band) {
+            eq_row->Add(new wxStaticText(panel, wxID_ANY, eq_labels[band]), 0,
+                        wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
+            eq_sliders_[static_cast<size_t>(band)] =
+                new wxSlider(panel, wxID_ANY, FaderPercentFrom(service_.eq_gain(SelectedDeck(), band)), 0, 100);
+            eq_sliders_[static_cast<size_t>(band)]->Bind(
+                wxEVT_SLIDER, [this, band](auto&) { OnEqChanged(band); });
+            eq_row->Add(eq_sliders_[static_cast<size_t>(band)], 1, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 12);
+        }
+        sizer->Add(eq_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+
         auto* meter_row = new wxBoxSizer(wxHORIZONTAL);
         meter_row->Add(new wxStaticText(panel, wxID_ANY, "L"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
         level_left_gauge_ = new wxGauge(panel, wxID_ANY, 100);
@@ -100,6 +116,7 @@ public:
         const wxString deck_choices[] = {"A", "B"};
         deck_selector_ = new wxRadioBox(panel, wxID_ANY, "Deck", wxDefaultPosition, wxDefaultSize,
                                         2, deck_choices, 2, wxRA_SPECIFY_COLS);
+        deck_selector_->Bind(wxEVT_RADIOBOX, [this](auto&) { UpdateEqSliders(); });
         sizer->Add(deck_selector_, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
         sizer->Add(status_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
@@ -253,6 +270,24 @@ private:
         config_.Flush();
     }
 
+    void OnEqChanged(int band)
+    {
+        const int deck_index = SelectedDeck();
+        const int percent = eq_sliders_[static_cast<size_t>(band)]->GetValue();
+        service_.set_eq_gain(deck_index, band, static_cast<float>(percent) / 100.0F);
+        const wxString key = wxString::Format("audio/eq_%s%d", deck_index == 1 ? "b" : "a", band);
+        config_.Write(key, percent);
+        config_.Flush();
+    }
+
+    void UpdateEqSliders()
+    {
+        const int deck_index = SelectedDeck();
+        for (int band = 0; band < ohs::dsp::ThreeBandEq::kBandCount; ++band) {
+            eq_sliders_[static_cast<size_t>(band)]->SetValue(FaderPercentFrom(service_.eq_gain(deck_index, band)));
+        }
+    }
+
     void OnFaderChanged(int deck_index, wxSlider* slider)
     {
         const int percent = slider->GetValue();
@@ -349,6 +384,7 @@ private:
     wxSlider* fader_slider_a_ = nullptr;
     wxSlider* fader_slider_b_ = nullptr;
     wxSlider* crossfader_slider_ = nullptr;
+    std::array<wxSlider*, ohs::dsp::ThreeBandEq::kBandCount> eq_sliders_{};
     wxGauge* level_left_gauge_ = nullptr;
     wxGauge* level_right_gauge_ = nullptr;
     wxRadioBox* deck_selector_ = nullptr;
@@ -379,6 +415,15 @@ public:
         service_.set_channel_gain(0, static_cast<float>(config_->Read("audio/fader_a", 100)) / 100.0F);
         service_.set_channel_gain(1, static_cast<float>(config_->Read("audio/fader_b", 100)) / 100.0F);
         service_.set_crossfader(static_cast<float>(config_->Read("audio/crossfader", 50)) / 100.0F);
+        for (int deck_index = 0; deck_index < 2; ++deck_index) {
+            const wxString deck_key = deck_index == 1 ? "b" : "a";
+            for (int band = 0; band < ohs::dsp::ThreeBandEq::kBandCount; ++band) {
+                service_.set_eq_gain(
+                    deck_index, band,
+                    static_cast<float>(config_->Read(wxString::Format("audio/eq_%s%d", deck_key, band), 100))
+                        / 100.0F);
+            }
+        }
 
         bool selection_fell_back = false;
         auto devices = engine_.list_devices();

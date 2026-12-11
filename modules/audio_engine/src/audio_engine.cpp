@@ -300,11 +300,11 @@ std::expected<void, AudioError> AudioEngine::recover_output(const std::string& h
     return std::unexpected(AudioError::recovery_failed);
 }
 
-bool AudioEngine::register_deck(PlaybackState& state)
+bool AudioEngine::register_deck(PlaybackState& state, ChannelProcessor* processor)
 {
     // Vincula el deck al primer canal libre del mixer (VS-02.3).
     for (int i = 0; i < static_cast<int>(ohs::mix::kMixerChannelCount); ++i) {
-        if (impl_->telemetry.mixer.bind(i, state)) {
+        if (impl_->telemetry.mixer.bind(i, state, processor)) {
             return true;
         }
     }

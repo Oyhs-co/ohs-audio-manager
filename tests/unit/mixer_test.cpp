@@ -31,6 +31,14 @@ void fill_slots(std::span<ohs::audio::PlaybackSlot> slots,
     }
 }
 
+// render_channels sin procesadores por canal (caso común en estos tests).
+ohs::audio::MixPeaks render(std::span<const ohs::audio::PlaybackSlot> sources,
+                            std::span<const float> gains, float* output, size_t frames)
+{
+    std::array<ohs::audio::ChannelProcessor*, ohs::audio::kMaxPlaybackSlots> processors{};
+    return ohs::audio::render_channels(sources, gains, processors, 1.0F, output, frames, kChannels);
+}
+
 } // namespace
 
 TEST(MixerRender, EmptyChannelsOutputSilence)
@@ -39,7 +47,7 @@ TEST(MixerRender, EmptyChannelsOutputSilence)
     std::array<float, ohs::audio::kMaxPlaybackSlots> gains{1.0F, 1.0F, 1.0F, 1.0F};
     std::vector<float> output(3 * kChannels, 1.0F);
 
-    const auto peaks = ohs::audio::render_channels(sources, gains, 1.0F, output.data(), 3, kChannels);
+    const auto peaks = render(sources, gains, output.data(), 3);
 
     EXPECT_EQ(output, (std::vector<float>(3 * kChannels, 0.0F)));
     EXPECT_FLOAT_EQ(peaks.left, 0.0F);
@@ -54,7 +62,7 @@ TEST(MixerRender, ChannelGainScalesItsDeck)
     std::array<float, ohs::audio::kMaxPlaybackSlots> gains{1.0F, 0.5F, 1.0F, 1.0F};
 
     std::vector<float> output(2 * kChannels);
-    ohs::audio::render_channels(sources, gains, 1.0F, output.data(), 2, kChannels);
+    render(sources, gains, output.data(), 2);
 
     // Canal 0 a full + canal 1 al 50 %: 0.8 + 0.4 = 1.2 → clamp 1.0.
     EXPECT_FLOAT_EQ(output[0], 1.0F);
@@ -69,7 +77,7 @@ TEST(MixerRender, MasterGainAppliesAfterSum)
     std::array<float, ohs::audio::kMaxPlaybackSlots> gains{1.0F, 1.0F, 1.0F, 1.0F};
 
     std::vector<float> output(2 * kChannels);
-    ohs::audio::render_channels(sources, gains, 0.5F, output.data(), 2, kChannels);
+    ohs::audio::render_channels(sources, gains, {}, 0.5F, output.data(), 2, kChannels);
 
     EXPECT_FLOAT_EQ(output[0], 0.8F); // (0.8+0.8) × 0.5
 }
@@ -82,7 +90,7 @@ TEST(MixerRender, PeaksPerChannelOfFinalSignal)
     std::array<float, ohs::audio::kMaxPlaybackSlots> gains{1.0F, 1.0F, 1.0F, 1.0F};
 
     std::vector<float> output(2 * kChannels);
-    const auto peaks = ohs::audio::render_channels(sources, gains, 1.0F, output.data(), 2, kChannels);
+    const auto peaks = render(sources, gains, output.data(), 2);
 
     EXPECT_FLOAT_EQ(peaks.left, 0.5F);  // muestras pares
     EXPECT_FLOAT_EQ(peaks.right, 0.9F); // muestras impares
