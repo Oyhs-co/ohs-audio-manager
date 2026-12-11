@@ -26,8 +26,11 @@ void render_playback(PlaybackState& state, float* output, size_t frame_count, st
 
     if (src < total) {
         const size_t count = std::min(remaining, total - src);
-        std::copy_n(state.samples.begin() + static_cast<std::ptrdiff_t>(src),
-                    static_cast<std::ptrdiff_t>(count), output);
+        const float gain = state.gain.load(std::memory_order_relaxed);
+        const float* first = state.samples.data() + src;
+        for (size_t i = 0; i < count; ++i) {
+            output[i] = first[i] * gain;
+        }
         src += count;
         remaining -= count;
     }

@@ -79,6 +79,11 @@ public:
 
     [[nodiscard]] PlaybackStatus playback_status() const noexcept;
 
+    // Volumen [0,1]; valores fuera de rango o NaN se recortan (VS-01.7).
+    // Efecto inmediato en el bloque siguiente; válido en cualquier estado.
+    void set_volume(float gain) noexcept;
+    [[nodiscard]] float volume() const noexcept;
+
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

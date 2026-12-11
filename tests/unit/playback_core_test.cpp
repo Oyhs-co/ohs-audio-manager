@@ -58,6 +58,48 @@ TEST(PlaybackCore, PausedOutputsSilenceWithoutAdvancing)
     EXPECT_EQ(state.read_frame.load(), 2u);
 }
 
+TEST(PlaybackCore, VolumeZeroSilencesWhilePlaying)
+{
+    ohs::audio::PlaybackState state;
+    state.reset(make_samples(8).data(), 16);
+    state.gain.store(0.0F);
+
+    std::vector<float> output(2 * kChannels, 1.0F);
+    ohs::audio::render_playback(state, output.data(), 2, kChannels);
+
+    EXPECT_EQ(output, (std::vector<float>(2 * kChannels, 0.0F)));
+    EXPECT_EQ(state.read_frame.load(), 2u); // sigue consumiendo aunque suene mudo
+}
+
+TEST(PlaybackCore, VolumeHalfScalesSamples)
+{
+    ohs::audio::PlaybackState state;
+    state.samples = {0.5F, -0.5F, 0.5F, -0.5F};
+    state.status.store(ohs::audio::PlaybackStatus::playing);
+    state.gain.store(0.5F);
+
+    std::vector<float> output(2 * kChannels);
+    ohs::audio::render_playback(state, output.data(), 2, kChannels);
+
+    EXPECT_FLOAT_EQ(output[0], 0.25F);
+    EXPECT_FLOAT_EQ(output[1], -0.25F);
+}
+
+TEST(PlaybackCore, GainChangeAppliesOnNextRender)
+{
+    ohs::audio::PlaybackState state;
+    state.samples = {1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F}; // 4 frames
+    state.status.store(ohs::audio::PlaybackStatus::playing);
+
+    std::vector<float> output(2 * kChannels);
+    ohs::audio::render_playback(state, output.data(), 2, kChannels);
+    EXPECT_FLOAT_EQ(output[0], 1.0F);
+
+    state.gain.store(0.25F);
+    ohs::audio::render_playback(state, output.data(), 2, kChannels);
+    EXPECT_FLOAT_EQ(output[0], 0.25F);
+}
+
 TEST(PlaybackCore, EndOfFileMarksFinishedAndPadsSilence)
 {
     ohs::audio::PlaybackState state;

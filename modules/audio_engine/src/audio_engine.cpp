@@ -277,6 +277,22 @@ PlaybackStatus AudioEngine::playback_status() const noexcept
     return impl_->playback.status.load(std::memory_order_acquire);
 }
 
+void AudioEngine::set_volume(float gain) noexcept
+{
+    // Límites definidos: [0,1]; NaN o negativo → 0, >1 → 1 (sin boost: clipping).
+    if (!(gain >= 0.0F)) {
+        gain = 0.0F;
+    } else if (gain > 1.0F) {
+        gain = 1.0F;
+    }
+    impl_->playback.gain.store(gain, std::memory_order_relaxed);
+}
+
+float AudioEngine::volume() const noexcept
+{
+    return impl_->playback.gain.load(std::memory_order_acquire);
+}
+
 std::expected<void, AudioError> AudioEngine::pause()
 {
     if (!impl_->context_valid) {

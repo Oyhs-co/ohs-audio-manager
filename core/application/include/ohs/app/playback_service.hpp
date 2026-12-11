@@ -37,6 +37,10 @@ public:
     [[nodiscard]] std::expected<void, PlaybackCommandError> resume();
     [[nodiscard]] std::expected<void, PlaybackCommandError> stop();
 
+    // Volumen [0,1]; el motor recorta valores fuera de rango. No puede fallar.
+    void set_volume(float gain) noexcept;
+    [[nodiscard]] float volume() const noexcept;
+
     void clear_track();
     [[nodiscard]] bool has_track() const noexcept;
     [[nodiscard]] const std::string& track_name() const noexcept;

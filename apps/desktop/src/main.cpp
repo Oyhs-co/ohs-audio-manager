@@ -56,6 +56,16 @@ public:
 
         sizer->Add(device_list_, 1, wxEXPAND | wxALL, 8);
         sizer->Add(buttons, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+
+        auto* volume_row = new wxBoxSizer(wxHORIZONTAL);
+        volume_row->Add(new wxStaticText(panel, wxID_ANY, "Volumen:"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 8);
+        volume_slider_ = new wxSlider(panel, wxID_ANY, static_cast<int>(service_.volume() * 100.0F + 0.5F), 0, 100);
+        volume_label_ = new wxStaticText(panel, wxID_ANY, wxString::Format("%d%%", volume_slider_->GetValue()));
+        volume_slider_->Bind(wxEVT_SLIDER, [this](auto&) { OnVolumeChanged(); });
+        volume_row->Add(volume_slider_, 1, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 8);
+        volume_row->Add(volume_label_, 0, wxALIGN_CENTRE_VERTICAL);
+        sizer->Add(volume_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+
         sizer->Add(status_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
         panel->SetSizer(sizer);
 
@@ -171,6 +181,15 @@ private:
         }
     }
 
+    void OnVolumeChanged()
+    {
+        const int percent = volume_slider_->GetValue();
+        service_.set_volume(static_cast<float>(percent) / 100.0F);
+        volume_label_->SetLabel(wxString::Format("%d%%", percent));
+        config_.Write("audio/volume", percent);
+        config_.Flush();
+    }
+
     void PollPlaybackStatus()
     {
         const wxString track = wxString::FromUTF8(service_.track_name());
@@ -219,6 +238,8 @@ private:
     wxButton* play_button_ = nullptr;
     wxButton* pause_button_ = nullptr;
     wxButton* stop_button_ = nullptr;
+    wxSlider* volume_slider_ = nullptr;
+    wxStaticText* volume_label_ = nullptr;
     wxStaticText* status_ = nullptr;
     std::vector<ohs::audio::AudioDeviceInfo> devices_;
     wxTimer status_timer_;
@@ -240,6 +261,8 @@ public:
 
         config_ = std::make_unique<wxFileConfig>(
             "ohs-audio-manager", "OHS", wxStandardPaths::Get().GetUserConfigDir() + "/ohs-audio-manager.conf");
+
+        service_.set_volume(static_cast<float>(config_->Read("audio/volume", 100)) / 100.0F);
 
         bool selection_fell_back = false;
         auto devices = engine_.list_devices();

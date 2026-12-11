@@ -70,6 +70,16 @@ std::expected<void, PlaybackCommandError> PlaybackService::stop()
     return {};
 }
 
+void PlaybackService::set_volume(float gain) noexcept
+{
+    engine_.set_volume(gain);
+}
+
+float PlaybackService::volume() const noexcept
+{
+    return engine_.volume();
+}
+
 void PlaybackService::clear_track()
 {
     track_.reset();

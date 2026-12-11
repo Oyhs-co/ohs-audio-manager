@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 #include <chrono>
+#include <limits>
 #include <thread>
 
 using ohs::audio::AudioEngine;
@@ -219,6 +220,19 @@ TEST(AudioEngine, TransportStateMachineWithNullDevice)
 
     ASSERT_TRUE(engine.stop().has_value());
     EXPECT_EQ(status(), ohs::audio::PlaybackStatus::idle);
+}
+
+TEST(AudioEngine, SetVolumeClampsToDefinedLimits)
+{
+    AudioEngine engine;
+    engine.set_volume(2.5F);
+    EXPECT_FLOAT_EQ(engine.volume(), 1.0F);
+    engine.set_volume(-1.0F);
+    EXPECT_FLOAT_EQ(engine.volume(), 0.0F);
+    engine.set_volume(std::numeric_limits<float>::quiet_NaN());
+    EXPECT_FLOAT_EQ(engine.volume(), 0.0F);
+    engine.set_volume(0.75F);
+    EXPECT_FLOAT_EQ(engine.volume(), 0.75F);
 }
 
 TEST(AudioEngine, InvalidTransitionsFail)
