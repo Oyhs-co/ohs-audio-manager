@@ -6,6 +6,7 @@
 #include <ohs/audio/audio_engine.hpp>
 #include <ohs/audio/device_selection.hpp>
 #include <ohs/dsp/three_band_eq.hpp>
+#include <ohs/library/library_manager.hpp>
 #include <ohs/version.hpp>
 
 #include <algorithm>
@@ -21,19 +22,22 @@ class Frame final : public wxFrame
 {
 public:
     Frame(ohs::audio::AudioEngine& engine, ohs::app::PlaybackService& service,
-          wxFileConfig& config, bool selection_fell_back)
+          ohs::library::LibraryManager& library, wxFileConfig& config, bool selection_fell_back)
         : wxFrame(nullptr, wxID_ANY, wxString(ohs::app_title()))
         , engine_(engine)
         , service_(service)
+        , library_(library)
         , config_(config)
     {
         auto* panel = new wxPanel(this);
         auto* sizer = new wxBoxSizer(wxVERTICAL);
 
         device_list_ = new wxListBox(panel, wxID_ANY);
+        library_list_ = new wxListBox(panel, wxID_ANY);
         auto* refresh_button = new wxButton(panel, wxID_ANY, "&Actualizar");
         auto* use_button = new wxButton(panel, wxID_ANY, "&Usar dispositivo");
         auto* load_button = new wxButton(panel, wxID_ANY, "Cargar &archivo...");
+        auto* import_button = new wxButton(panel, wxID_ANY, "Importar &carpeta...");
         play_button_ = new wxButton(panel, wxID_ANY, "&Reproducir");
         play_button_->Enable(false);
         status_ = new wxStaticText(panel, wxID_ANY, wxString());
@@ -41,6 +45,7 @@ public:
         refresh_button->Bind(wxEVT_BUTTON, [this](auto&) { RefreshDevices(); });
         use_button->Bind(wxEVT_BUTTON, [this](auto&) { UseSelectedDevice(); });
         load_button->Bind(wxEVT_BUTTON, [this](auto&) { LoadAudioFile(); });
+        import_button->Bind(wxEVT_BUTTON, [this](auto&) { ImportFolder(); });
         play_button_->Bind(wxEVT_BUTTON, [this](auto&) { PlayTrack(); });
         pause_button_ = new wxButton(panel, wxID_ANY, "&Pausar");
         pause_button_->Enable(false);
@@ -51,6 +56,7 @@ public:
 
         auto* buttons = new wxBoxSizer(wxHORIZONTAL);
         buttons->Add(load_button, 0, wxRIGHT, 8);
+        buttons->Add(import_button, 0, wxRIGHT, 8);
         buttons->Add(play_button_, 0, wxRIGHT, 8);
         buttons->Add(pause_button_, 0, wxRIGHT, 8);
         buttons->Add(stop_button_, 0, wxRIGHT, 8);
@@ -58,6 +64,8 @@ public:
         buttons->Add(refresh_button, 0);
 
         sizer->Add(device_list_, 1, wxEXPAND | wxALL, 8);
+        sizer->Add(new wxStaticText(panel, wxID_ANY, "Biblioteca:"), 0, wxLEFT | wxRIGHT, 8);
+        sizer->Add(library_list_, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
         sizer->Add(buttons, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
         auto* volume_row = new wxBoxSizer(wxHORIZONTAL);
@@ -135,6 +143,7 @@ public:
         panel->SetSizer(sizer);
 
         RefreshDevices();
+        RefreshLibrary();
         UpdateDeviceStatus(selection_fell_back);
 
         // Telemetría: sondeo de atómicos cada 50 ms (VS-01.8).
@@ -200,7 +209,7 @@ private:
         loading_.store(true);
         // Worker: la decodificación corre fuera del hilo de UI; CallAfter publica el
         // resultado de forma thread-safe y el evento se descarta si la ventana murió.
-        load_thread_.emplace([this, path, name, deck_index] {
+        worker_thread_ = std::jthread([this, path, name, deck_index] {
             auto result = service_.load(path, name.ToStdString(), deck_index);
             CallAfter([this, name, deck_index, result = std::move(result)]() mutable {
                 OnFileLoaded(name, deck_index, std::move(result));
@@ -313,6 +322,60 @@ private:
         service_.set_channel_cue(SelectedDeck(), cue_checkbox_->GetValue());
     }
 
+    // VS-03.1: escaneo recursivo de carpeta en worker; la biblioteca persiste en SQLite.
+    void ImportFolder()
+    {
+        if (loading_.load()) {
+            return;
+        }
+        wxDirDialog dialog(this, "Carpeta a escanear", "", wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
+        if (dialog.ShowModal() != wxID_OK) {
+            return;
+        }
+        const std::filesystem::path folder(dialog.GetPath().ToStdWstring());
+        loading_.store(true);
+        worker_thread_ = std::jthread([this, folder] {
+            std::vector<std::filesystem::path> files;
+            for (const auto& entry : std::filesystem::recursive_directory_iterator(folder)) {
+                if (!entry.is_regular_file()) {
+                    continue;
+                }
+                const auto extension = entry.path().extension().string();
+                if (extension == ".wav" || extension == ".mp3") {
+                    files.push_back(entry.path());
+                }
+            }
+            const auto imported = library_.import(files);
+            CallAfter([this, imported = std::move(imported)]() mutable { OnImported(std::move(imported)); });
+        });
+    }
+
+    void OnImported(std::expected<int, ohs::library::LibraryError>&& result)
+    {
+        loading_.store(false);
+        if (!result.has_value()) {
+            wxMessageBox("No se pudo importar la carpeta (error de biblioteca).",
+                         wxString(ohs::app_title()), wxOK | wxICON_ERROR);
+            return;
+        }
+        RefreshLibrary();
+        status_->SetLabel(wxString::Format("Importadas %d pistas nuevas.", *result));
+    }
+
+    void RefreshLibrary()
+    {
+        library_list_->Clear();
+        auto tracks = library_.list();
+        if (!tracks.has_value()) {
+            return;
+        }
+        for (const auto& track : *tracks) {
+            const int total = static_cast<int>(track.duration_seconds + 0.5);
+            library_list_->Append(wxString::Format("%s — %02d:%02d",
+                                                   wxString::FromUTF8(track.title), total / 60, total % 60));
+        }
+    }
+
     void OnLimiterChanged()
     {
         service_.set_limiter_enabled(limiter_checkbox_->GetValue());
@@ -422,8 +485,10 @@ private:
 
     ohs::audio::AudioEngine& engine_;
     ohs::app::PlaybackService& service_;
+    ohs::library::LibraryManager& library_;
     wxFileConfig& config_;
     wxListBox* device_list_ = nullptr;
+    wxListBox* library_list_ = nullptr;
     wxButton* play_button_ = nullptr;
     wxButton* pause_button_ = nullptr;
     wxButton* stop_button_ = nullptr;
@@ -445,7 +510,7 @@ private:
     bool device_lost_handled_ = false;
     bool device_fell_back_ = false;
     // Declarado último: se destruye (y espera) al worker antes que los demás miembros.
-    std::optional<std::jthread> load_thread_;
+    std::optional<std::jthread> worker_thread_;
 };
 
 class App final : public wxApp
@@ -461,6 +526,10 @@ public:
 
         config_ = std::make_unique<wxFileConfig>(
             "ohs-audio-manager", "OHS", wxStandardPaths::Get().GetUserConfigDir() + "/ohs-audio-manager.conf");
+
+        const std::filesystem::path data_dir = wxStandardPaths::Get().GetUserDataDir().ToStdWstring();
+        std::filesystem::create_directories(data_dir);
+        library_ = std::make_unique<ohs::library::LibraryManager>(data_dir / "library.db");
 
         service_.set_volume(static_cast<float>(config_->Read("audio/volume", 100)) / 100.0F);
         service_.set_channel_gain(0, static_cast<float>(config_->Read("audio/fader_a", 100)) / 100.0F);
@@ -489,7 +558,7 @@ public:
             }
         }
 
-        auto* frame = new Frame(engine_, service_, *config_, selection_fell_back);
+        auto* frame = new Frame(engine_, service_, *library_, *config_, selection_fell_back);
         frame->Show(true);
         return true;
     }
@@ -503,6 +572,7 @@ public:
 private:
     ohs::audio::AudioEngine engine_;
     ohs::app::PlaybackService service_{engine_};
+    std::unique_ptr<ohs::library::LibraryManager> library_;
     std::unique_ptr<wxFileConfig> config_;
 };
 

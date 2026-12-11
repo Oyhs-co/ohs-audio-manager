@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.28)
 project(ohs-audio-manager
     VERSION 0.1.0
     DESCRIPTION "OHS AudioManager"
-    LANGUAGES CXX
+    LANGUAGES C CXX
 )
 
 set(CMAKE_CXX_STANDARD 23)
@@ -43,10 +43,22 @@ target_include_directories(miniaudio_headers INTERFACE ${miniaudio_SOURCE_DIR})
 
 enable_testing()
 
+# VS-03.1: SQLite (registrado en legal/DEPENDENCY_LICENSES.md). Amalgamation oficial
+# con hash publicado en sqlite.org/download.html.
+include(FetchContent)
+FetchContent_Declare(sqlite
+    URL https://sqlite.org/2026/sqlite-amalgamation-3550000.zip
+    URL_HASH SHA3_256=d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214
+)
+FetchContent_MakeAvailable(sqlite)
+add_library(sqlite3 STATIC ${sqlite_SOURCE_DIR}/sqlite3.c)
+target_include_directories(sqlite3 PUBLIC ${sqlite_SOURCE_DIR})
+
 add_subdirectory(apps/desktop)
 add_subdirectory(core/application)
 add_subdirectory(modules/audio_engine)
 add_subdirectory(modules/dsp_engine)
 add_subdirectory(modules/mixer_engine)
 add_subdirectory(modules/deck_engine)
+add_subdirectory(modules/library_manager)
 add_subdirectory(tests/unit)

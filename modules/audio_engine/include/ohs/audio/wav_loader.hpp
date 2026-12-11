@@ -28,4 +28,14 @@ enum class LoadError
 // Carga completa a memoria; streaming por bloques llega con los decks (Fase 02) si hace falta.
 [[nodiscard]] std::expected<DecodedAudio, LoadError> load_audio_file(const std::filesystem::path& path);
 
+// Metadatos sin decodificar muestras (VS-03.1): solo cabecera. Duración calculada
+// en el formato destino (48 kHz); 0 si el formato no la declara (algunos MP3).
+struct AudioFileInfo
+{
+    std::uint32_t channels{0};
+    std::uint32_t sample_rate{0};
+    double duration_seconds{0.0};
+};
+[[nodiscard]] std::expected<AudioFileInfo, LoadError> probe_audio_file(const std::filesystem::path& path);
+
 } // namespace ohs::audio

@@ -37,6 +37,18 @@ Estado: inventario inicial (VS-00.4). Auditoría completa con ScanCode Toolkit p
 - **Forma de integración:** CMake FetchContent; la implementación amalgamada se compila en un único TU dentro de `modules/audio_engine`.
 - **Redistribución:** sin obligaciones de aviso exigidas (MIT-0); se incluye el aviso de todos modos en THIRD_PARTY_NOTICES.md por buenas prácticas.
 
+## SQLite
+
+- **Nombre y versión exacta:** SQLite 3.55.0 (amalgamation oficial `sqlite-amalgamation-3550000.zip`)
+- **URL del proyecto original:** https://www.sqlite.org/
+- **Identificador SPDX:** `blessing` (dominio público; SQLite no exige licencia)
+- **Licencia y texto aplicable:** Public Domain ("blessing"). Texto en https://www.sqlite.org/blessing.html.
+- **Modificaciones locales:** ninguna (amalgamation oficial sin parches, compilada como estática).
+- **Dependencias transitivas relevantes:** ninguna.
+- **Forma de integración:** CMake FetchContent con URL oficial y hash SHA3-256 del zip publicado (`d1ae05ff…214`); compilación de `sqlite3.c` como librería estática.
+- **Redistribución:** sin obligaciones (dominio público).
+- **Nota de uso:** solo se accede desde hilos de UI/worker; jamás desde el callback de audio (§10).
+
 ## Toolchains y herramientas de build
 
 CMake, MSVC, GCC y Ninja se usan solo para compilar; no se redistribuyen con la aplicación. Sus licencias no generan obligaciones sobre los binarios resultantes. GitHub Actions se rige por sus términos de servicio.

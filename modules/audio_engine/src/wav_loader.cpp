@@ -54,4 +54,32 @@ std::expected<DecodedAudio, LoadError> load_audio_file(const std::filesystem::pa
     return audio;
 }
 
+std::expected<AudioFileInfo, LoadError> probe_audio_file(const std::filesystem::path& path)
+{
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec)) {
+        return std::unexpected(LoadError::file_not_found);
+    }
+
+    ma_decoder_config config = ma_decoder_config_init(ma_format_f32, kTargetChannels, kTargetSampleRate);
+    ma_decoder decoder;
+#ifdef _WIN32
+    if (ma_decoder_init_file_w(path.c_str(), &config, &decoder) != MA_SUCCESS) {
+#else
+    if (ma_decoder_init_file(path.c_str(), &config, &decoder) != MA_SUCCESS) {
+#endif
+        return std::unexpected(LoadError::decode_failed);
+    }
+
+    AudioFileInfo info;
+    info.channels = kTargetChannels;
+    info.sample_rate = kTargetSampleRate;
+    ma_uint64 length_frames = 0;
+    if (ma_decoder_get_length_in_pcm_frames(&decoder, &length_frames) == MA_SUCCESS) {
+        info.duration_seconds = static_cast<double>(length_frames) / static_cast<double>(kTargetSampleRate);
+    }
+    ma_decoder_uninit(&decoder);
+    return info;
+}
+
 } // namespace ohs::audio

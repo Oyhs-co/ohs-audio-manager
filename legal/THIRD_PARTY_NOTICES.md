@@ -21,6 +21,12 @@ Este software utiliza componentes de terceros cuyos avisos se reproducen o refer
 - Licencia: dominio público o MIT No Attribution (MIT-0), a elección del usuario del software.
 - Resumen de obligaciones: ninguna exigida por MIT-0; se mantiene este aviso por trazabilidad.
 
+## SQLite 3.55.0
+
+- Proyecto: https://www.sqlite.org/
+- Licencia: dominio público (SQLite "blessing", https://www.sqlite.org/blessing.html)
+- Resumen de obligaciones: ninguna exigida; aviso mantenido por trazabilidad.
+
 ## Librerías incluidas y compiladas por wxWidgets
 
 zlib, libpng, libjpeg (IJG), libtiff, expat, pcre2, sqlite3 y otras utilidades incluidas en el árbol de wxWidgets bajo sus licencias permisivas originales. El detalle se auditará con ScanCode Toolkit antes de la primera distribución.
