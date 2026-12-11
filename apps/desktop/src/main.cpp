@@ -345,34 +345,39 @@ private:
         level_left_gauge_->SetValue(std::max(target_left, level_left_gauge_->GetValue() * 7 / 10));
         level_right_gauge_->SetValue(std::max(target_right, level_right_gauge_->GetValue() * 7 / 10));
 
+        // La etiqueta se reconstruye completa en cada sondeo: nunca se acumula.
+        const wxString deck_prefix = "Deck " + wxString::FromUTF8(view.deck_id) + " — ";
+        wxString label;
         switch (view.status) {
         case ohs::audio::PlaybackStatus::playing:
-            status_->SetLabel("Deck " + wxString::FromUTF8(view.deck_id) + " — Reproduciendo: " + track + "  "
-                              + FormatTime(view.position_seconds) + " / " + FormatTime(view.duration_seconds));
+            label = deck_prefix + "Reproduciendo: " + track + "  " + FormatTime(view.position_seconds) + " / "
+                    + FormatTime(view.duration_seconds);
             pause_button_->SetLabel("&Pausar");
             break;
         case ohs::audio::PlaybackStatus::paused:
-            status_->SetLabel("Deck " + wxString::FromUTF8(view.deck_id) + " — En pausa: " + track + "  "
-                              + FormatTime(view.position_seconds) + " / " + FormatTime(view.duration_seconds));
+            label = deck_prefix + "En pausa: " + track + "  " + FormatTime(view.position_seconds) + " / "
+                    + FormatTime(view.duration_seconds);
             pause_button_->SetLabel("&Reanudar");
             break;
         case ohs::audio::PlaybackStatus::finished:
             if (service_.has_track(deck_index)) {
-                status_->SetLabel("Deck " + wxString::FromUTF8(view.deck_id) + " — Reproducción finalizada: "
-                                  + track);
+                label = deck_prefix + "Reproducción finalizada: " + track;
             }
             pause_button_->SetLabel("&Pausar");
             break;
         case ohs::audio::PlaybackStatus::idle:
+            label = service_.has_track(deck_index) ? deck_prefix + "Detenido: " + track
+                                                   : DeviceStatusText();
             pause_button_->SetLabel("&Pausar");
             break;
         }
         if (view.cue_active) {
-            status_->SetLabel(status_->GetLabel() + wxString::Format(
+            label += wxString::Format(
                 "  |  Cue: L %d%% R %d%%",
                 static_cast<int>(view.cue_level_left * 100.0F + 0.5F),
-                static_cast<int>(view.cue_level_right * 100.0F + 0.5F)));
+                static_cast<int>(view.cue_level_right * 100.0F + 0.5F));
         }
+        status_->SetLabel(label);
         pause_button_->Enable(view.status == ohs::audio::PlaybackStatus::playing
                               || view.status == ohs::audio::PlaybackStatus::paused);
         stop_button_->Enable(view.status != ohs::audio::PlaybackStatus::idle);
@@ -384,17 +389,22 @@ private:
         return wxString::Format("%02d:%02d", total / 60, total % 60);
     }
 
-    void UpdateDeviceStatus(bool fell_back)
+    [[nodiscard]] wxString DeviceStatusText() const
     {
         if (auto active = engine_.active_device(); active.has_value()) {
             wxString text = "Salida activa: " + wxString::FromUTF8(active->name);
-            if (fell_back) {
+            if (device_fell_back_) {
                 text += "  (dispositivo guardado no disponible; usando predeterminado)";
             }
-            status_->SetLabel(text);
-        } else {
-            status_->SetLabel("Sin salida abierta");
+            return text;
         }
+        return "Sin salida abierta";
+    }
+
+    void UpdateDeviceStatus(bool fell_back)
+    {
+        device_fell_back_ = fell_back;
+        status_->SetLabel(DeviceStatusText());
     }
 
     ohs::audio::AudioEngine& engine_;
@@ -419,6 +429,7 @@ private:
     wxTimer status_timer_;
     std::atomic_bool loading_{false};
     bool device_lost_handled_ = false;
+    bool device_fell_back_ = false;
     // Declarado último: se destruye (y espera) al worker antes que los demás miembros.
     std::optional<std::jthread> load_thread_;
 };
