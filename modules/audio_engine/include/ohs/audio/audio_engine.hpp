@@ -81,6 +81,11 @@ public:
     void set_volume(float gain) noexcept;
     [[nodiscard]] float volume() const noexcept;
 
+    // Fader de canal del mixer (VS-02.4): canal 0 = Deck A, 1 = Deck B.
+    // Clamp [0,1]; índice inválido se ignora. Efecto inmediato.
+    void set_channel_gain(int channel, float gain) noexcept;
+    [[nodiscard]] float channel_gain(int channel) const noexcept;
+
     [[nodiscard]] bool device_lost() const noexcept;
     [[nodiscard]] float level_left() const noexcept;  // pico de la mezcla master
     [[nodiscard]] float level_right() const noexcept;

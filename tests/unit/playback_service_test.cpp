@@ -98,3 +98,16 @@ TEST(PlaybackService, MasterVolumePassthrough)
     service.set_volume(7.0F);
     EXPECT_FLOAT_EQ(service.volume(), 1.0F); // clamp del motor
 }
+
+TEST(PlaybackService, ChannelFaderPassthroughPerDeck)
+{
+    ohs::audio::AudioEngine engine;
+    ohs::app::PlaybackService service(engine);
+    service.set_channel_gain(0, 0.4F);
+    service.set_channel_gain(1, 0.9F);
+    EXPECT_FLOAT_EQ(service.channel_gain(0), 0.4F);
+    EXPECT_FLOAT_EQ(service.channel_gain(1), 0.9F);
+    // Faders independientes entre decks.
+    service.set_channel_gain(0, 1.0F);
+    EXPECT_FLOAT_EQ(service.channel_gain(1), 0.9F);
+}

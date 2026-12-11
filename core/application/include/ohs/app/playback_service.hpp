@@ -54,6 +54,10 @@ public:
     void set_volume(float gain) noexcept;
     [[nodiscard]] float volume() const noexcept;
 
+    // Fader de canal por deck (VS-02.4): índice 0/1. Clamp en el motor. No puede fallar.
+    void set_channel_gain(int deck_index, float gain) noexcept;
+    [[nodiscard]] float channel_gain(int deck_index) const noexcept;
+
     // Telemetría para presentación (VS-01.8): solo lectura de atómicos.
     [[nodiscard]] PlaybackView snapshot(int deck_index) const noexcept;
 

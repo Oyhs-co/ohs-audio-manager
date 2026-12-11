@@ -155,6 +155,17 @@ TEST(AudioEngine, SetVolumeClampsToDefinedLimits)
     EXPECT_FLOAT_EQ(engine.volume(), 0.75F);
 }
 
+TEST(AudioEngine, ChannelGainPassthroughAndInvalidIndex)
+{
+    AudioEngine engine;
+    engine.set_channel_gain(0, 0.4F);
+    EXPECT_FLOAT_EQ(engine.channel_gain(0), 0.4F);
+    engine.set_channel_gain(1, 9.0F);
+    EXPECT_FLOAT_EQ(engine.channel_gain(1), 1.0F); // clamp
+    engine.set_channel_gain(77, 0.5F); // índice inválido: ignorado, sin crash
+    EXPECT_FLOAT_EQ(engine.channel_gain(77), 0.0F);
+}
+
 TEST(AudioEngine, DeckPlaysThroughNullDeviceToFinished)
 {
     AudioEngine engine;

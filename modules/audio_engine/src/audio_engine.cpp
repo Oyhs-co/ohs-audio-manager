@@ -326,6 +326,16 @@ float AudioEngine::volume() const noexcept
     return impl_->telemetry.master_gain.load(std::memory_order_acquire);
 }
 
+void AudioEngine::set_channel_gain(int channel, float gain) noexcept
+{
+    impl_->telemetry.mixer.set_gain(channel, gain);
+}
+
+float AudioEngine::channel_gain(int channel) const noexcept
+{
+    return impl_->telemetry.mixer.gain(channel);
+}
+
 bool AudioEngine::device_lost() const noexcept
 {
     return impl_->telemetry.device_lost.load(std::memory_order_acquire);

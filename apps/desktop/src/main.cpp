@@ -67,6 +67,17 @@ public:
         volume_row->Add(volume_label_, 0, wxALIGN_CENTRE_VERTICAL);
         sizer->Add(volume_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
+        auto* fader_row = new wxBoxSizer(wxHORIZONTAL);
+        fader_row->Add(new wxStaticText(panel, wxID_ANY, "Fader A:"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
+        fader_slider_a_ = new wxSlider(panel, wxID_ANY, FaderPercent(0), 0, 100);
+        fader_slider_a_->Bind(wxEVT_SLIDER, [this](auto&) { OnFaderChanged(0, fader_slider_a_); });
+        fader_row->Add(fader_slider_a_, 1, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 12);
+        fader_row->Add(new wxStaticText(panel, wxID_ANY, "Fader B:"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
+        fader_slider_b_ = new wxSlider(panel, wxID_ANY, FaderPercent(1), 0, 100);
+        fader_slider_b_->Bind(wxEVT_SLIDER, [this](auto&) { OnFaderChanged(1, fader_slider_b_); });
+        fader_row->Add(fader_slider_b_, 1, wxALIGN_CENTRE_VERTICAL);
+        sizer->Add(fader_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+
         auto* meter_row = new wxBoxSizer(wxHORIZONTAL);
         meter_row->Add(new wxStaticText(panel, wxID_ANY, "L"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
         level_left_gauge_ = new wxGauge(panel, wxID_ANY, 100);
@@ -215,6 +226,20 @@ private:
         config_.Flush();
     }
 
+    [[nodiscard]] int FaderPercent(int deck_index) const
+    {
+        return static_cast<int>(service_.channel_gain(deck_index) * 100.0F + 0.5F);
+    }
+
+    void OnFaderChanged(int deck_index, wxSlider* slider)
+    {
+        const int percent = slider->GetValue();
+        service_.set_channel_gain(deck_index, static_cast<float>(percent) / 100.0F);
+        const wxString key = deck_index == 1 ? "audio/fader_b" : "audio/fader_a";
+        config_.Write(key, percent);
+        config_.Flush();
+    }
+
     void PollPlaybackStatus()
     {
         const int deck_index = SelectedDeck();
@@ -299,6 +324,8 @@ private:
     wxButton* stop_button_ = nullptr;
     wxSlider* volume_slider_ = nullptr;
     wxStaticText* volume_label_ = nullptr;
+    wxSlider* fader_slider_a_ = nullptr;
+    wxSlider* fader_slider_b_ = nullptr;
     wxGauge* level_left_gauge_ = nullptr;
     wxGauge* level_right_gauge_ = nullptr;
     wxRadioBox* deck_selector_ = nullptr;
@@ -326,6 +353,8 @@ public:
             "ohs-audio-manager", "OHS", wxStandardPaths::Get().GetUserConfigDir() + "/ohs-audio-manager.conf");
 
         service_.set_volume(static_cast<float>(config_->Read("audio/volume", 100)) / 100.0F);
+        service_.set_channel_gain(0, static_cast<float>(config_->Read("audio/fader_a", 100)) / 100.0F);
+        service_.set_channel_gain(1, static_cast<float>(config_->Read("audio/fader_b", 100)) / 100.0F);
 
         bool selection_fell_back = false;
         auto devices = engine_.list_devices();

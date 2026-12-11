@@ -77,6 +77,16 @@ float PlaybackService::volume() const noexcept
     return engine_.volume();
 }
 
+void PlaybackService::set_channel_gain(int deck_index, float gain) noexcept
+{
+    engine_.set_channel_gain(deck_index, gain);
+}
+
+float PlaybackService::channel_gain(int deck_index) const noexcept
+{
+    return engine_.channel_gain(deck_index);
+}
+
 PlaybackView PlaybackService::snapshot(int deck_index) const noexcept
 {
     const ohs::deck::Deck& selected = deck(deck_index);
