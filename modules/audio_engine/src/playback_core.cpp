@@ -20,35 +20,45 @@ void PlaybackState::begin_playback(const float* data, size_t sample_count)
 
 namespace {
 
-// Suma el estado de un deck en output aplicando procesador (EQ) × fader × trim;
-// marca `finished` al agotarse su buffer. El callback fija el buffer activo al
-// inicio del bloque: si el deck prepara otro track a mitad de bloque, este
-// bloque termina con el buffer viejo y no toca read_frame.
-void mix_state_into(PlaybackState& state, float fader_gain, ChannelProcessor* processor, float* output,
-                    size_t frame_count, std::uint32_t channels)
+// Acumula el bloque de UN deck en los buses master y cue (VS-02.7). El EQ se
+// procesa una sola vez por muestra y alimenta ambos buses. La señal del deck
+// entra al bus master con fader (que ya incluye crossfader) y al bus cue solo
+// con su trim (pre-fader/PFL). Marca `finished` al agotarse su buffer; el
+// buffer activo se fija al inicio del bloque, así que un `prepare` a mitad de
+// bloque termina este bloque con el buffer viejo y no toca read_frame.
+void mix_channel_into(const ChannelRender& channel, PlaybackState& state, float* master_out,
+                      float* cue_out, bool compute_cue, size_t frame_count, std::uint32_t channel_count)
 {
     if (state.status.load(std::memory_order_acquire) != PlaybackStatus::playing) {
         return;
     }
     const int my_index = state.active_buffer.load(std::memory_order_acquire);
     const std::vector<float>& samples = state.buffers[static_cast<size_t>(my_index)];
-    const size_t stride = channels;
     const size_t total = samples.size();
-    size_t src = state.read_frame.load(std::memory_order_relaxed) * stride;
-    size_t remaining = frame_count * channels;
+    size_t src = state.read_frame.load(std::memory_order_relaxed) * channel_count;
+    size_t remaining = frame_count * channel_count;
 
     if (src < total) {
         const size_t count = std::min(remaining, total - src);
-        const float gain = state.gain.load(std::memory_order_relaxed) * fader_gain;
+        const float trim = state.gain.load(std::memory_order_relaxed);
+        const float fader = channel.fader * trim;
         const float* first = samples.data() + src;
-        if (processor != nullptr) {
+        const bool to_cue = compute_cue && channel.cue;
+        if (channel.processor != nullptr) {
             for (size_t i = 0; i < count; ++i) {
-                const auto channel = static_cast<std::uint32_t>(i % channels);
-                output[i] += processor->process(first[i], channel) * gain;
+                const auto c = static_cast<std::uint32_t>(i % channel_count);
+                const float processed = channel.processor->process(first[i], c);
+                master_out[i] += processed * fader;
+                if (to_cue) {
+                    cue_out[i] += processed * trim;
+                }
             }
         } else {
             for (size_t i = 0; i < count; ++i) {
-                output[i] += first[i] * gain;
+                master_out[i] += first[i] * fader;
+                if (to_cue) {
+                    cue_out[i] += first[i] * trim;
+                }
             }
         }
         src += count;
@@ -58,38 +68,16 @@ void mix_state_into(PlaybackState& state, float fader_gain, ChannelProcessor* pr
         if (remaining > 0 && src >= total) {
             state.status.store(PlaybackStatus::finished, std::memory_order_release);
         }
-        state.read_frame.store(src / stride, std::memory_order_relaxed);
+        state.read_frame.store(src / channel_count, std::memory_order_relaxed);
     }
 }
 
-} // namespace
-
-MixPeaks render_channels(std::span<const PlaybackSlot> sources, std::span<const float> gains,
-                         std::span<ChannelProcessor* const> processors, float master_gain, float* output,
-                         size_t frame_count, std::uint32_t channels)
+MixPeaks measure_peaks(const float* buffer, size_t out_samples, std::uint32_t channel_count)
 {
-    const size_t out_samples = frame_count * channels;
-    std::fill_n(output, out_samples, 0.0F);
-
-    const size_t channel_count = std::min(sources.size(), gains.size());
-    for (size_t c = 0; c < channel_count; ++c) {
-        PlaybackState* state = sources[c].state.load(std::memory_order_acquire);
-        if (state == nullptr) {
-            continue;
-        }
-        ChannelProcessor* processor = c < processors.size() ? processors[c] : nullptr;
-        // Ganancia de canal (fader) acumulada a la del deck (trim) en la suma.
-        mix_state_into(*state, gains[c], processor, output, frame_count, channels);
-    }
-
-    // Ganancia master y clamp; picos por canal de la señal final.
     MixPeaks peaks;
     for (size_t i = 0; i < out_samples; ++i) {
-        float sample = output[i] * master_gain;
-        sample = std::clamp(sample, -1.0F, 1.0F);
-        output[i] = sample;
-        const float magnitude = std::abs(sample);
-        if (channels == 2) {
+        const float magnitude = std::abs(buffer[i]);
+        if (channel_count == 2) {
             if (i % 2 == 0) {
                 peaks.left = std::max(peaks.left, magnitude);
             } else {
@@ -101,6 +89,44 @@ MixPeaks render_channels(std::span<const PlaybackSlot> sources, std::span<const 
         }
     }
     return peaks;
+}
+
+} // namespace
+
+BusPeaks render_buses(std::span<const ChannelRender> bus, float master_gain, float* master_out,
+                      float* cue_out, size_t frame_count, std::uint32_t channel_count)
+{
+    const size_t out_samples = frame_count * channel_count;
+    std::fill_n(master_out, out_samples, 0.0F);
+    const bool compute_cue = cue_out != nullptr;
+    if (compute_cue) {
+        std::fill_n(cue_out, out_samples, 0.0F);
+    }
+
+    for (const ChannelRender& channel : bus) {
+        PlaybackState* state = channel.slot.state.load(std::memory_order_acquire);
+        if (state != nullptr) {
+            mix_channel_into(channel, *state, master_out, cue_out, compute_cue, frame_count, channel_count);
+        }
+    }
+
+    // Ganancia master y clamp solo en el bus master; picos por canal de cada bus.
+    for (size_t i = 0; i < out_samples; ++i) {
+        master_out[i] = std::clamp(master_out[i] * master_gain, -1.0F, 1.0F);
+    }
+
+    BusPeaks peaks;
+    peaks.master = measure_peaks(master_out, out_samples, channel_count);
+    if (compute_cue) {
+        peaks.cue = measure_peaks(cue_out, out_samples, channel_count);
+    }
+    return peaks;
+}
+
+MixPeaks render_channels(std::span<const ChannelRender> bus, float master_gain, float* output,
+                         size_t frame_count, std::uint32_t channel_count)
+{
+    return render_buses(bus, master_gain, output, nullptr, frame_count, channel_count).master;
 }
 
 void process_device_notification(std::span<const PlaybackSlot> slots, std::atomic<bool>& device_lost,

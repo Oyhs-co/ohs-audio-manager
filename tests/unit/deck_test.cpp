@@ -32,12 +32,11 @@ struct DeckHarness
     // Simula un bloque del callback sobre el estado del deck.
     void render_block(int frames)
     {
-        std::array<ohs::audio::PlaybackSlot, ohs::audio::kMaxPlaybackSlots> slots;
-        slots[0].state.store(&deck.state());
-        std::array<float, ohs::audio::kMaxPlaybackSlots> gains{1.0F, 1.0F, 1.0F, 1.0F};
-        std::array<ohs::audio::ChannelProcessor*, ohs::audio::kMaxPlaybackSlots> processors{};
+        std::array<ohs::audio::ChannelRender, ohs::audio::kMaxPlaybackSlots> bus;
+        bus[0].slot.state.store(&deck.state());
+        bus[0].fader = 1.0F;
         std::vector<float> output(static_cast<size_t>(frames) * 2);
-        ohs::audio::render_channels(slots, gains, processors, 1.0F, output.data(), static_cast<size_t>(frames), 2);
+        ohs::audio::render_channels(bus, 1.0F, output.data(), static_cast<size_t>(frames), 2);
     }
 };
 

@@ -116,8 +116,14 @@ public:
         const wxString deck_choices[] = {"A", "B"};
         deck_selector_ = new wxRadioBox(panel, wxID_ANY, "Deck", wxDefaultPosition, wxDefaultSize,
                                         2, deck_choices, 2, wxRA_SPECIFY_COLS);
-        deck_selector_->Bind(wxEVT_RADIOBOX, [this](auto&) { UpdateEqSliders(); });
+        deck_selector_->Bind(wxEVT_RADIOBOX, [this](auto&) { OnDeckSelectionChanged(); });
         sizer->Add(deck_selector_, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+
+        // Bus cue lógico (VS-02.7): preescucha pre-fader del deck seleccionado.
+        cue_checkbox_ = new wxCheckBox(panel, wxID_ANY, "Cue (preescucha del deck seleccionado)");
+        cue_checkbox_->SetValue(service_.channel_cue(SelectedDeck()));
+        cue_checkbox_->Bind(wxEVT_CHECKBOX, [this](auto&) { OnCueChanged(); });
+        sizer->Add(cue_checkbox_, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
         sizer->Add(status_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
         panel->SetSizer(sizer);
@@ -286,6 +292,19 @@ private:
         for (int band = 0; band < ohs::dsp::ThreeBandEq::kBandCount; ++band) {
             eq_sliders_[static_cast<size_t>(band)]->SetValue(FaderPercentFrom(service_.eq_gain(deck_index, band)));
         }
+        if (cue_checkbox_ != nullptr) {
+            cue_checkbox_->SetValue(service_.channel_cue(deck_index));
+        }
+    }
+
+    void OnDeckSelectionChanged()
+    {
+        UpdateEqSliders();
+    }
+
+    void OnCueChanged()
+    {
+        service_.set_channel_cue(SelectedDeck(), cue_checkbox_->GetValue());
     }
 
     void OnFaderChanged(int deck_index, wxSlider* slider)
@@ -348,6 +367,12 @@ private:
             pause_button_->SetLabel("&Pausar");
             break;
         }
+        if (view.cue_active) {
+            status_->SetLabel(status_->GetLabel() + wxString::Format(
+                "  |  Cue: L %d%% R %d%%",
+                static_cast<int>(view.cue_level_left * 100.0F + 0.5F),
+                static_cast<int>(view.cue_level_right * 100.0F + 0.5F)));
+        }
         pause_button_->Enable(view.status == ohs::audio::PlaybackStatus::playing
                               || view.status == ohs::audio::PlaybackStatus::paused);
         stop_button_->Enable(view.status != ohs::audio::PlaybackStatus::idle);
@@ -385,6 +410,7 @@ private:
     wxSlider* fader_slider_b_ = nullptr;
     wxSlider* crossfader_slider_ = nullptr;
     std::array<wxSlider*, ohs::dsp::ThreeBandEq::kBandCount> eq_sliders_{};
+    wxCheckBox* cue_checkbox_ = nullptr;
     wxGauge* level_left_gauge_ = nullptr;
     wxGauge* level_right_gauge_ = nullptr;
     wxRadioBox* deck_selector_ = nullptr;

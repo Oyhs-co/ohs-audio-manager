@@ -166,6 +166,36 @@ TEST(AudioEngine, ChannelGainPassthroughAndInvalidIndex)
     EXPECT_FLOAT_EQ(engine.channel_gain(77), 0.0F);
 }
 
+TEST(AudioEngine, CueBusLevelsThroughNullDevice)
+{
+    AudioEngine engine;
+    ASSERT_TRUE(engine.init(Backend::null).has_value());
+    ASSERT_TRUE(engine.open_output().has_value());
+
+    ohs::deck::Deck deck("A", engine);
+    const auto path = ohs::test::write_fixture("ohs_cue_tone.wav", ohs::test::make_wav_bytes(8000));
+    const auto loaded = deck.load(path, "tono.wav");
+    std::filesystem::remove(path);
+    ASSERT_TRUE(loaded.has_value());
+    ASSERT_TRUE(deck.play().has_value());
+
+    // Sin cue: niveles de cue a cero.
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    EXPECT_FLOAT_EQ(engine.cue_level_left(), 0.0F);
+
+    // Con cue: el bus cue (pre-fader) recibe la señal del deck.
+    engine.set_channel_cue(0, true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    EXPECT_GT(engine.cue_level_left(), 0.0F);
+    EXPECT_GT(engine.cue_level_right(), 0.0F);
+    EXPECT_TRUE(engine.channel_cue(0));
+    EXPECT_FALSE(engine.channel_cue(1));
+
+    engine.set_channel_cue(0, false);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    EXPECT_FLOAT_EQ(engine.cue_level_left(), 0.0F);
+}
+
 TEST(AudioEngine, DeckPlaysThroughNullDeviceToFinished)
 {
     AudioEngine engine;

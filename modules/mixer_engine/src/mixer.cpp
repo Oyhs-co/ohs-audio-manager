@@ -63,6 +63,8 @@ void Mixer::unbind(int channel_index, ohs::audio::PlaybackState& source)
     auto& slot = sources_[static_cast<size_t>(channel_index)];
     if (slot.state.load(std::memory_order_acquire) == &source) {
         slot.state.store(nullptr, std::memory_order_release);
+        processors_[static_cast<size_t>(channel_index)].store(nullptr, std::memory_order_release);
+        cue_[static_cast<size_t>(channel_index)].store(false, std::memory_order_release);
     }
 }
 
@@ -72,6 +74,7 @@ void Mixer::unbind_source(ohs::audio::PlaybackState& source)
         if (sources_[i].state.load(std::memory_order_acquire) == &source) {
             sources_[i].state.store(nullptr, std::memory_order_release);
             processors_[i].store(nullptr, std::memory_order_release);
+            cue_[i].store(false, std::memory_order_release);
         }
     }
 }
@@ -108,30 +111,52 @@ CrossfadeCurve Mixer::crossfader_curve() const noexcept
     return static_cast<CrossfadeCurve>(crossfader_curve_.load(std::memory_order_acquire));
 }
 
+void Mixer::set_cue(int channel_index, bool enabled) noexcept
+{
+    if (index_valid(channel_index)) {
+        cue_[static_cast<size_t>(channel_index)].store(enabled, std::memory_order_relaxed);
+    }
+}
+
+bool Mixer::cue(int channel_index) const noexcept
+{
+    return index_valid(channel_index) && cue_[static_cast<size_t>(channel_index)].load(std::memory_order_acquire);
+}
+
+bool Mixer::any_cue() const noexcept
+{
+    for (const auto& flag : cue_) {
+        if (flag.load(std::memory_order_acquire)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::span<const ohs::audio::PlaybackSlot> Mixer::sources() const noexcept
 {
     return sources_;
 }
 
-ohs::audio::MixPeaks Mixer::render(float master_gain, float* output, size_t frame_count,
-                                   std::uint32_t channels) const
+ohs::audio::BusPeaks Mixer::render(float master_gain, float* master_out, float* cue_out,
+                                   size_t frame_count, std::uint32_t channels) const
 {
-    std::array<float, kMixerChannelCount> gains{};
-    std::array<ohs::audio::ChannelProcessor*, kMixerChannelCount> processors{};
-    for (size_t i = 0; i < gains.size(); ++i) {
-        gains[i] = gains_[i].load(std::memory_order_relaxed);
-        processors[i] = processors_[i].load(std::memory_order_relaxed);
-    }
-    // Crossfader como factor adicional sobre los canales A/B (VS-02.5).
+    std::array<ohs::audio::ChannelRender, kMixerChannelCount> bus{};
     float factor_a = 1.0F;
     float factor_b = 1.0F;
     crossfade_factors(crossfader_position_.load(std::memory_order_relaxed),
                       static_cast<CrossfadeCurve>(crossfader_curve_.load(std::memory_order_relaxed)),
                       factor_a, factor_b);
-    gains[0] *= factor_a;
-    gains[1] *= factor_b;
-    return ohs::audio::render_channels(sources(), gains, processors, master_gain, output, frame_count,
-                                       channels);
+    for (size_t i = 0; i < bus.size(); ++i) {
+        bus[i].slot.state.store(sources_[i].state.load(std::memory_order_acquire),
+                                std::memory_order_release);
+        bus[i].fader = gains_[i].load(std::memory_order_relaxed);
+        bus[i].cue = cue_[i].load(std::memory_order_relaxed);
+        bus[i].processor = processors_[i].load(std::memory_order_relaxed);
+    }
+    bus[0].fader *= factor_a;
+    bus[1].fader *= factor_b;
+    return ohs::audio::render_buses(bus, master_gain, master_out, cue_out, frame_count, channels);
 }
 
 } // namespace ohs::mix

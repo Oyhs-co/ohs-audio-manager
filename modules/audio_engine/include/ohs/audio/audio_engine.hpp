@@ -90,6 +90,14 @@ public:
     void set_crossfader(float position) noexcept;
     [[nodiscard]] float crossfader_position() const noexcept;
 
+    // Bus cue lógico (VS-02.7): marca decks para preescucha pre-fader (PFL).
+    // Sin salida física independiente (§2.3): el bus se computa y mide, pero no
+    // se reproduce hasta tener hardware con salidas separadas.
+    void set_channel_cue(int channel, bool enabled) noexcept;
+    [[nodiscard]] bool channel_cue(int channel) const noexcept;
+    [[nodiscard]] float cue_level_left() const noexcept;
+    [[nodiscard]] float cue_level_right() const noexcept;
+
     [[nodiscard]] bool device_lost() const noexcept;
     [[nodiscard]] float level_left() const noexcept;  // pico de la mezcla master
     [[nodiscard]] float level_right() const noexcept;

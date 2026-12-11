@@ -25,6 +25,9 @@ struct PlaybackView
     double duration_seconds{0.0};
     float level_left{0.0F};
     float level_right{0.0F};
+    float cue_level_left{0.0F};
+    float cue_level_right{0.0F};
+    bool cue_active{false};
     bool device_lost{false};
     std::string deck_id;
     std::string track_name;
@@ -65,6 +68,10 @@ public:
     // EQ de tres bandas por deck (VS-02.6): banda 0 = graves, 1 = medios, 2 = agudos.
     void set_eq_gain(int deck_index, int band, float gain) noexcept;
     [[nodiscard]] float eq_gain(int deck_index, int band) const noexcept;
+
+    // Bus cue lógico (VS-02.7): preescucha pre-fader del deck; sin salida física (§2.3).
+    void set_channel_cue(int deck_index, bool enabled) noexcept;
+    [[nodiscard]] bool channel_cue(int deck_index) const noexcept;
 
     // Telemetría para presentación (VS-01.8): solo lectura de atómicos.
     [[nodiscard]] PlaybackView snapshot(int deck_index) const noexcept;

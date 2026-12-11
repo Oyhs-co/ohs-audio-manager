@@ -78,13 +78,32 @@ struct MixPeaks
     float right{0.0F};
 };
 
-// Mezcla los canales en `output` (VS-02.3): por canal, fuente × (ganancia deck
-// × ganancia de canal); luego master y clamp [-1,1]. `gains` debe tener la
-// misma longitud que `sources`. Devuelve los picos del bloque final por canal.
-// Sin locks ni allocations.
-[[nodiscard]] MixPeaks render_channels(std::span<const PlaybackSlot> sources, std::span<const float> gains,
-                                       std::span<ChannelProcessor* const> processors, float master_gain,
-                                       float* output, size_t frame_count, std::uint32_t channels);
+// Descripción de un canal para el render de buses (VS-02.7).
+struct ChannelRender
+{
+    PlaybackSlot slot;         // fuente (estado del deck)
+    float fader{1.0F};         // ganancia de canal (con crossfader ya aplicado) — solo master
+    bool cue{false};           // el canal participa en el bus cue (pre-fader)
+    ChannelProcessor* processor{nullptr}; // EQ del deck (puede ser null)
+};
+
+struct BusPeaks
+{
+    MixPeaks master;
+    MixPeaks cue;
+};
+
+// Render de buses (VS-02.7): por canal, señal del deck (con EQ) hacia el bus
+// master (× fader) y, si cue está activo, hacia el bus cue (pre-fader, sin
+// crossfader ni master). El EQ se procesa UNA vez por muestra y alimenta ambos
+// buses. `cue_out` puede ser null (no se computa cue). Sin locks ni allocations.
+[[nodiscard]] BusPeaks render_buses(std::span<const ChannelRender> bus, float master_gain,
+                                    float* master_out, float* cue_out, size_t frame_count,
+                                    std::uint32_t channel_count);
+
+// Wrapper de compatibilidad: solo bus master (VS-02.3).
+[[nodiscard]] MixPeaks render_channels(std::span<const ChannelRender> bus, float master_gain,
+                                       float* output, size_t frame_count, std::uint32_t channel_count);
 
 // Procesa una notificación de dispositivo (VS-01.9). Tiempo-real-seguro: solo
 // escrituras atómicas. Regla de pérdida: `stopped` con algún deck `playing`

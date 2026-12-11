@@ -107,6 +107,16 @@ float PlaybackService::eq_gain(int deck_index, int band) const noexcept
     return deck(deck_index).band_gain(band);
 }
 
+void PlaybackService::set_channel_cue(int deck_index, bool enabled) noexcept
+{
+    engine_.set_channel_cue(deck_index, enabled);
+}
+
+bool PlaybackService::channel_cue(int deck_index) const noexcept
+{
+    return engine_.channel_cue(deck_index);
+}
+
 PlaybackView PlaybackService::snapshot(int deck_index) const noexcept
 {
     const ohs::deck::Deck& selected = deck(deck_index);
@@ -116,6 +126,9 @@ PlaybackView PlaybackService::snapshot(int deck_index) const noexcept
     view.duration_seconds = selected.duration_seconds();
     view.level_left = engine_.level_left();
     view.level_right = engine_.level_right();
+    view.cue_level_left = engine_.cue_level_left();
+    view.cue_level_right = engine_.cue_level_right();
+    view.cue_active = engine_.channel_cue(0) || engine_.channel_cue(1);
     view.device_lost = engine_.device_lost();
     view.deck_id = selected.id();
     view.track_name = selected.track_name();

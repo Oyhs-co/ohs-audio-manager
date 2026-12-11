@@ -56,18 +56,26 @@ struct EngineTelemetry
     std::atomic<float> master_gain{1.0F};
     std::atomic<float> level_left{0.0F};
     std::atomic<float> level_right{0.0F};
+    std::atomic<float> cue_level_left{0.0F};
+    std::atomic<float> cue_level_right{0.0F};
     std::atomic<bool> device_lost{false};
+    // Bus cue preasignado (VS-02.7): sin salida física; cubre periodos de hasta 8192 frames.
+    static constexpr size_t kCueFrames = 8192;
+    std::vector<float> cue_buffer = std::vector<float>(kCueFrames * 2, 0.0F);
 };
 
-// Callback de audio (§6.1): mezcla de decks + master, solo atómicos y copia.
+// Callback de audio (§6.1): mezcla de buses master+cue, solo atómicos y copia.
 void playback_data_callback(ma_device* device, void* output, const void* /*input*/, ma_uint32 frame_count)
 {
     auto* telemetry = static_cast<EngineTelemetry*>(device->pUserData);
-    const MixPeaks peaks = telemetry->mixer.render(telemetry->master_gain.load(std::memory_order_relaxed),
-                                                   static_cast<float*>(output), frame_count,
-                                                   device->playback.channels);
-    telemetry->level_left.store(peaks.left, std::memory_order_relaxed);
-    telemetry->level_right.store(peaks.right, std::memory_order_relaxed);
+    const size_t frames = std::min<size_t>(frame_count, EngineTelemetry::kCueFrames);
+    const auto peaks = telemetry->mixer.render(telemetry->master_gain.load(std::memory_order_relaxed),
+                                               static_cast<float*>(output), telemetry->cue_buffer.data(),
+                                               frames, device->playback.channels);
+    telemetry->level_left.store(peaks.master.left, std::memory_order_relaxed);
+    telemetry->level_right.store(peaks.master.right, std::memory_order_relaxed);
+    telemetry->cue_level_left.store(peaks.cue.left, std::memory_order_relaxed);
+    telemetry->cue_level_right.store(peaks.cue.right, std::memory_order_relaxed);
 }
 
 // Notificaciones de dispositivo (VS-01.9): solo escrituras atómicas.
@@ -344,6 +352,26 @@ void AudioEngine::set_crossfader(float position) noexcept
 float AudioEngine::crossfader_position() const noexcept
 {
     return impl_->telemetry.mixer.crossfader_position();
+}
+
+void AudioEngine::set_channel_cue(int channel, bool enabled) noexcept
+{
+    impl_->telemetry.mixer.set_cue(channel, enabled);
+}
+
+bool AudioEngine::channel_cue(int channel) const noexcept
+{
+    return impl_->telemetry.mixer.cue(channel);
+}
+
+float AudioEngine::cue_level_left() const noexcept
+{
+    return impl_->telemetry.cue_level_left.load(std::memory_order_relaxed);
+}
+
+float AudioEngine::cue_level_right() const noexcept
+{
+    return impl_->telemetry.cue_level_right.load(std::memory_order_relaxed);
 }
 
 bool AudioEngine::device_lost() const noexcept
