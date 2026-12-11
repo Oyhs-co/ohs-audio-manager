@@ -119,6 +119,34 @@ TEST(Deck, VolumeClampsAndDefaults)
     EXPECT_FLOAT_EQ(h.deck.volume(), 0.7F);
 }
 
+TEST(Deck, TwoDecksIndependentOnOneEngine)
+{
+    ohs::audio::AudioEngine engine;
+    ohs::deck::Deck deck_a("A", engine);
+    ohs::deck::Deck deck_b("B", engine);
+
+    const auto path_a = ohs::test::write_fixture("ohs_indep_a.wav", ohs::test::make_wav_bytes(100));
+    const auto path_b = ohs::test::write_fixture("ohs_indep_b.wav", ohs::test::make_wav_bytes(400));
+    ASSERT_TRUE(deck_a.load(path_a, "a.wav").has_value());
+    ASSERT_TRUE(deck_b.load(path_b, "b.wav").has_value());
+    std::filesystem::remove(path_a);
+    std::filesystem::remove(path_b);
+
+    // Ambos registrados y sonando a la vez: el mix suma los dos.
+    ASSERT_TRUE(deck_a.play().has_value());
+    ASSERT_TRUE(deck_b.play().has_value());
+    EXPECT_EQ(deck_a.status(), ohs::audio::PlaybackStatus::playing);
+    EXPECT_EQ(deck_b.status(), ohs::audio::PlaybackStatus::playing);
+
+    // Pausar A no toca B, y viceversa.
+    ASSERT_TRUE(deck_a.pause().has_value());
+    EXPECT_EQ(deck_a.status(), ohs::audio::PlaybackStatus::paused);
+    EXPECT_EQ(deck_b.status(), ohs::audio::PlaybackStatus::playing);
+    ASSERT_TRUE(deck_b.stop().has_value());
+    EXPECT_EQ(deck_b.status(), ohs::audio::PlaybackStatus::idle);
+    EXPECT_EQ(deck_a.status(), ohs::audio::PlaybackStatus::paused);
+}
+
 TEST(Deck, DeckIdExposed)
 {
     DeckHarness h;

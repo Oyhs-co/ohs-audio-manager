@@ -30,21 +30,22 @@ struct PlaybackView
     std::string track_name;
 };
 
-// Caso de uso de reproducción (§19.2) sobre decks (Fase 02). La presentación
-// solo habla con este servicio. VS-02.1 gestiona el Deck "A"; VS-02.2 añade "B".
+// Caso de uso de reproducción (§19.2) sobre dos decks (VS-02.2). La presentación
+// solo habla con este servicio. Índice de deck: 0 = "A", 1 = "B"; cualquier otro
+// valor cae en "A" por defensa.
 class PlaybackService
 {
 public:
     explicit PlaybackService(ohs::audio::AudioEngine& engine);
 
-    // Carga síncrona en el deck A; llamar desde un worker, no desde el hilo de UI.
+    // Carga síncrona en el deck indicado; llamar desde un worker, no desde el hilo de UI.
     [[nodiscard]] std::expected<void, ohs::audio::LoadError>
-    load(const std::filesystem::path& path, std::string display_name);
+    load(const std::filesystem::path& path, std::string display_name, int deck_index);
 
-    [[nodiscard]] std::expected<void, PlaybackCommandError> play();
-    [[nodiscard]] std::expected<void, PlaybackCommandError> pause();
-    [[nodiscard]] std::expected<void, PlaybackCommandError> resume();
-    [[nodiscard]] std::expected<void, PlaybackCommandError> stop();
+    [[nodiscard]] std::expected<void, PlaybackCommandError> play(int deck_index);
+    [[nodiscard]] std::expected<void, PlaybackCommandError> pause(int deck_index);
+    [[nodiscard]] std::expected<void, PlaybackCommandError> resume(int deck_index);
+    [[nodiscard]] std::expected<void, PlaybackCommandError> stop(int deck_index);
 
     // Recuperación tras pérdida de dispositivo (VS-01.9). Hilo de UI.
     [[nodiscard]] std::expected<void, PlaybackCommandError> recover(const std::string& hint_id = {});
@@ -54,15 +55,18 @@ public:
     [[nodiscard]] float volume() const noexcept;
 
     // Telemetría para presentación (VS-01.8): solo lectura de atómicos.
-    [[nodiscard]] PlaybackView snapshot() const noexcept;
+    [[nodiscard]] PlaybackView snapshot(int deck_index) const noexcept;
 
-    [[nodiscard]] bool has_track() const noexcept;
+    [[nodiscard]] bool has_track(int deck_index) const noexcept;
 
 private:
+    [[nodiscard]] ohs::deck::Deck& deck(int index) noexcept;
+    [[nodiscard]] const ohs::deck::Deck& deck(int index) const noexcept;
     [[nodiscard]] static PlaybackCommandError map_transport_error(ohs::deck::TransportError error);
 
     ohs::audio::AudioEngine& engine_;
-    ohs::deck::Deck deck_;
+    ohs::deck::Deck deck_a_;
+    ohs::deck::Deck deck_b_;
 };
 
 } // namespace ohs::app

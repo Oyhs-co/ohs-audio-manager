@@ -76,6 +76,12 @@ public:
         meter_row->Add(level_right_gauge_, 1, wxALIGN_CENTRE_VERTICAL);
         sizer->Add(meter_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
+        // Selector de deck (VS-02.2): los controles de transporte actúan sobre el elegido.
+        const wxString deck_choices[] = {"A", "B"};
+        deck_selector_ = new wxRadioBox(panel, wxID_ANY, "Deck", wxDefaultPosition, wxDefaultSize,
+                                        2, deck_choices, 2, wxRA_SPECIFY_COLS);
+        sizer->Add(deck_selector_, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+
         sizer->Add(status_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
         panel->SetSizer(sizer);
 
@@ -141,16 +147,20 @@ private:
         }
         const std::filesystem::path path(dialog.GetPath().ToStdWstring());
         const wxString name = dialog.GetFilename();
+        const int deck_index = SelectedDeck();
         loading_.store(true);
         // Worker: la decodificación corre fuera del hilo de UI; CallAfter publica el
         // resultado de forma thread-safe y el evento se descarta si la ventana murió.
-        load_thread_.emplace([this, path, name] {
-            auto result = service_.load(path, name.ToStdString());
-            CallAfter([this, name, result = std::move(result)]() mutable { OnFileLoaded(name, std::move(result)); });
+        load_thread_.emplace([this, path, name, deck_index] {
+            auto result = service_.load(path, name.ToStdString(), deck_index);
+            CallAfter([this, name, deck_index, result = std::move(result)]() mutable {
+                OnFileLoaded(name, deck_index, std::move(result));
+            });
         });
     }
 
-    void OnFileLoaded(const wxString& name, std::expected<void, ohs::audio::LoadError>&& result)
+    void OnFileLoaded(const wxString& name, int deck_index,
+                      std::expected<void, ohs::audio::LoadError>&& result)
     {
         loading_.store(false);
         if (!result.has_value()) {
@@ -161,12 +171,12 @@ private:
             return;
         }
         play_button_->Enable(true);
-        status_->SetLabel("Cargado: " + name);
+        status_->SetLabel(wxString::Format("Deck %c — Cargado: %s", deck_index == 1 ? 'B' : 'A', name));
     }
 
     void PlayTrack()
     {
-        if (auto result = service_.play(); !result.has_value()) {
+        if (auto result = service_.play(SelectedDeck()); !result.has_value()) {
             wxMessageBox("No se pudo iniciar la reproducción.",
                          wxString(ohs::app_title()), wxOK | wxICON_ERROR);
         }
@@ -174,8 +184,9 @@ private:
 
     void PauseOrResume()
     {
-        const auto status = service_.snapshot().status;
-        auto result = status == ohs::audio::PlaybackStatus::paused ? service_.resume() : service_.pause();
+        const auto status = service_.snapshot(SelectedDeck()).status;
+        auto result = status == ohs::audio::PlaybackStatus::paused ? service_.resume(SelectedDeck())
+                                                                   : service_.pause(SelectedDeck());
         if (!result.has_value()) {
             wxMessageBox("No se pudo cambiar el estado de reproducción.",
                          wxString(ohs::app_title()), wxOK | wxICON_ERROR);
@@ -184,10 +195,15 @@ private:
 
     void StopTrack()
     {
-        if (auto result = service_.stop(); !result.has_value()) {
+        if (auto result = service_.stop(SelectedDeck()); !result.has_value()) {
             wxMessageBox("No se pudo detener la reproducción.",
                          wxString(ohs::app_title()), wxOK | wxICON_ERROR);
         }
+    }
+
+    [[nodiscard]] int SelectedDeck() const
+    {
+        return deck_selector_ != nullptr ? deck_selector_->GetSelection() : 0;
     }
 
     void OnVolumeChanged()
@@ -201,7 +217,8 @@ private:
 
     void PollPlaybackStatus()
     {
-        const auto view = service_.snapshot();
+        const int deck_index = SelectedDeck();
+        const auto view = service_.snapshot(deck_index);
 
         // Recuperación automática ante pérdida de dispositivo (VS-01.9), en hilo de UI.
         if (view.device_lost && !device_lost_handled_) {
@@ -239,7 +256,7 @@ private:
             pause_button_->SetLabel("&Reanudar");
             break;
         case ohs::audio::PlaybackStatus::finished:
-            if (service_.has_track()) {
+            if (service_.has_track(deck_index)) {
                 status_->SetLabel("Deck " + wxString::FromUTF8(view.deck_id) + " — Reproducción finalizada: "
                                   + track);
             }
@@ -284,6 +301,7 @@ private:
     wxStaticText* volume_label_ = nullptr;
     wxGauge* level_left_gauge_ = nullptr;
     wxGauge* level_right_gauge_ = nullptr;
+    wxRadioBox* deck_selector_ = nullptr;
     wxStaticText* status_ = nullptr;
     std::vector<ohs::audio::AudioDeviceInfo> devices_;
     wxTimer status_timer_;
