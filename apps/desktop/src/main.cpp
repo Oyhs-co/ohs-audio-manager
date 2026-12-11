@@ -78,6 +78,15 @@ public:
         fader_row->Add(fader_slider_b_, 1, wxALIGN_CENTRE_VERTICAL);
         sizer->Add(fader_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
+        auto* crossfader_row = new wxBoxSizer(wxHORIZONTAL);
+        crossfader_row->Add(new wxStaticText(panel, wxID_ANY, "A"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
+        crossfader_slider_ = new wxSlider(panel, wxID_ANY, FaderPercentFrom(service_.crossfader_position()), 0, 100);
+        crossfader_slider_->Bind(wxEVT_SLIDER, [this](auto&) { OnCrossfaderChanged(); });
+        crossfader_row->Add(crossfader_slider_, 1, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 8);
+        crossfader_row->Add(new wxStaticText(panel, wxID_ANY, "Crossfader"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 8);
+        crossfader_row->Add(new wxStaticText(panel, wxID_ANY, "B"), 0, wxALIGN_CENTRE_VERTICAL);
+        sizer->Add(crossfader_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+
         auto* meter_row = new wxBoxSizer(wxHORIZONTAL);
         meter_row->Add(new wxStaticText(panel, wxID_ANY, "L"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
         level_left_gauge_ = new wxGauge(panel, wxID_ANY, 100);
@@ -231,6 +240,19 @@ private:
         return static_cast<int>(service_.channel_gain(deck_index) * 100.0F + 0.5F);
     }
 
+    [[nodiscard]] static int FaderPercentFrom(float gain)
+    {
+        return static_cast<int>(gain * 100.0F + 0.5F);
+    }
+
+    void OnCrossfaderChanged()
+    {
+        const int percent = crossfader_slider_->GetValue();
+        service_.set_crossfader(static_cast<float>(percent) / 100.0F);
+        config_.Write("audio/crossfader", percent);
+        config_.Flush();
+    }
+
     void OnFaderChanged(int deck_index, wxSlider* slider)
     {
         const int percent = slider->GetValue();
@@ -326,6 +348,7 @@ private:
     wxStaticText* volume_label_ = nullptr;
     wxSlider* fader_slider_a_ = nullptr;
     wxSlider* fader_slider_b_ = nullptr;
+    wxSlider* crossfader_slider_ = nullptr;
     wxGauge* level_left_gauge_ = nullptr;
     wxGauge* level_right_gauge_ = nullptr;
     wxRadioBox* deck_selector_ = nullptr;
@@ -355,6 +378,7 @@ public:
         service_.set_volume(static_cast<float>(config_->Read("audio/volume", 100)) / 100.0F);
         service_.set_channel_gain(0, static_cast<float>(config_->Read("audio/fader_a", 100)) / 100.0F);
         service_.set_channel_gain(1, static_cast<float>(config_->Read("audio/fader_b", 100)) / 100.0F);
+        service_.set_crossfader(static_cast<float>(config_->Read("audio/crossfader", 50)) / 100.0F);
 
         bool selection_fell_back = false;
         auto devices = engine_.list_devices();

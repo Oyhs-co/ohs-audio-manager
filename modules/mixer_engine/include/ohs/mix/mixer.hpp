@@ -7,6 +7,14 @@
 
 namespace ohs::mix {
 
+// Curvas de crossfader (VS-02.5): definen los factores por canal según posición
+// [0=A, 1=B]. Equal-power: cos/sin — estándar DJ (centro a −3 dB por canal).
+enum class CrossfadeCurve
+{
+    linear,
+    constant_power,
+};
+
 inline constexpr std::size_t kMixerChannelCount = ohs::audio::kMaxPlaybackSlots; // 4 (§6.1: preasignado)
 
 // Mezclador de capacidad fija (VS-02.3). Contrato de ruteo:
@@ -31,6 +39,12 @@ public:
     void set_gain(int channel_index, float gain) noexcept; // clamp [0,1]
     [[nodiscard]] float gain(int channel_index) const noexcept;
 
+    // Crossfader (VS-02.5): factor adicional sobre los canales 0 (A) y 1 (B),
+    // multiplicado por sus faders. Posición clamp [0,1]. Consistente por bloque.
+    void set_crossfader(float position, CrossfadeCurve curve) noexcept;
+    [[nodiscard]] float crossfader_position() const noexcept;
+    [[nodiscard]] CrossfadeCurve crossfader_curve() const noexcept;
+
     [[nodiscard]] std::span<const ohs::audio::PlaybackSlot> sources() const noexcept;
 
     [[nodiscard]] ohs::audio::MixPeaks render(float master_gain, float* output, size_t frame_count,
@@ -41,6 +55,8 @@ private:
 
     std::array<ohs::audio::PlaybackSlot, kMixerChannelCount> sources_{};
     std::array<std::atomic<float>, kMixerChannelCount> gains_{};
+    std::atomic<float> crossfader_position_{0.5F};
+    std::atomic<int> crossfader_curve_{static_cast<int>(CrossfadeCurve::constant_power)};
 };
 
 } // namespace ohs::mix

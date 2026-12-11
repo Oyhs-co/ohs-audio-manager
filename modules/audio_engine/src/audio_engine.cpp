@@ -336,6 +336,16 @@ float AudioEngine::channel_gain(int channel) const noexcept
     return impl_->telemetry.mixer.gain(channel);
 }
 
+void AudioEngine::set_crossfader(float position) noexcept
+{
+    impl_->telemetry.mixer.set_crossfader(position, ohs::mix::CrossfadeCurve::constant_power);
+}
+
+float AudioEngine::crossfader_position() const noexcept
+{
+    return impl_->telemetry.mixer.crossfader_position();
+}
+
 bool AudioEngine::device_lost() const noexcept
 {
     return impl_->telemetry.device_lost.load(std::memory_order_acquire);

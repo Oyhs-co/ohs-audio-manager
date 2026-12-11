@@ -86,6 +86,10 @@ public:
     void set_channel_gain(int channel, float gain) noexcept;
     [[nodiscard]] float channel_gain(int channel) const noexcept;
 
+    // Crossfader (VS-02.5): 0 = solo A, 1 = solo B, con curva equal-power.
+    void set_crossfader(float position) noexcept;
+    [[nodiscard]] float crossfader_position() const noexcept;
+
     [[nodiscard]] bool device_lost() const noexcept;
     [[nodiscard]] float level_left() const noexcept;  // pico de la mezcla master
     [[nodiscard]] float level_right() const noexcept;

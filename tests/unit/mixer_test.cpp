@@ -113,13 +113,14 @@ TEST(Mixer, RenderThroughBoundChannels)
     ASSERT_TRUE(mixer.bind(0, *a));
     ASSERT_TRUE(mixer.bind(1, *b));
     mixer.set_gain(1, 0.5F); // fader del canal B al 50 %
+    mixer.set_crossfader(1.0F, ohs::mix::CrossfadeCurve::constant_power); // solo B (factor 1.0)
 
     std::vector<float> output(2 * kChannels);
     const auto peaks = mixer.render(1.0F, output.data(), 2, kChannels);
 
-    // 0.5 (canal A) + 0.25 × 0.5 (fader B) = 0.625.
-    EXPECT_FLOAT_EQ(output[0], 0.625F);
-    EXPECT_FLOAT_EQ(peaks.left, 0.625F);
+    // Solo B: 0.25 × fader 0.5 = 0.125.
+    EXPECT_FLOAT_EQ(output[0], 0.125F);
+    EXPECT_FLOAT_EQ(peaks.left, 0.125F);
 }
 
 TEST(Mixer, ChannelGainClamps)
@@ -148,6 +149,91 @@ TEST(Mixer, DeviceLossDetectionViaSources)
     std::atomic<bool> lost2{false};
     ohs::audio::process_device_notification(mixer2.sources(), lost2, ohs::audio::DeviceEventType::stopped);
     EXPECT_FALSE(lost2.load());
+}
+
+TEST(Mixer, CrossfadeLinearExtremes)
+{
+    ohs::mix::Mixer mixer;
+    auto a = make_playing_state(std::vector<float>(16, 0.5F)); // 8 frames: sobra para dos renders
+    auto b = make_playing_state(std::vector<float>(16, 0.5F));
+    ASSERT_TRUE(mixer.bind(0, *a));
+    ASSERT_TRUE(mixer.bind(1, *b));
+    mixer.set_crossfader(0.0F, ohs::mix::CrossfadeCurve::linear);
+
+    std::vector<float> output(2 * kChannels);
+    const auto peaks_left_only = mixer.render(1.0F, output.data(), 2, kChannels);
+    EXPECT_FLOAT_EQ(output[0], 0.5F); // solo A
+    EXPECT_FLOAT_EQ(peaks_left_only.left, 0.5F);
+
+    mixer.set_crossfader(1.0F, ohs::mix::CrossfadeCurve::linear);
+    const auto peaks_right_only = mixer.render(1.0F, output.data(), 2, kChannels);
+    EXPECT_FLOAT_EQ(output[0], 0.5F); // solo B (mismo nivel: ambas pistas a 0.5)
+}
+
+TEST(Mixer, CrossfadeLinearCenter)
+{
+    ohs::mix::Mixer mixer;
+    auto a = make_playing_state(std::vector<float>(4, 1.0F));
+    auto b = make_playing_state(std::vector<float>(4, 1.0F));
+    ASSERT_TRUE(mixer.bind(0, *a));
+    ASSERT_TRUE(mixer.bind(1, *b));
+    mixer.set_crossfader(0.5F, ohs::mix::CrossfadeCurve::linear);
+
+    std::vector<float> output(2 * kChannels);
+    mixer.render(1.0F, output.data(), 2, kChannels);
+    EXPECT_FLOAT_EQ(output[0], 1.0F); // 1×0.5 + 1×0.5
+}
+
+TEST(Mixer, CrossfadeConstantPowerCenterSignal)
+{
+    ohs::mix::Mixer mixer;
+    auto a = make_playing_state(std::vector<float>(4, 0.5F));
+    auto b = make_playing_state(std::vector<float>(4, 0.25F));
+    ASSERT_TRUE(mixer.bind(0, *a));
+    ASSERT_TRUE(mixer.bind(1, *b));
+    mixer.set_crossfader(0.5F, ohs::mix::CrossfadeCurve::constant_power);
+
+    std::vector<float> output(2 * kChannels);
+    const auto peaks = mixer.render(1.0F, output.data(), 2, kChannels);
+
+    // Equal-power en el centro: factor cos(π/4)=sin(π/4)≈0.7071 por canal.
+    // Mezcla = 0.5×0.7071 + 0.25×0.7071 ≈ 0.5303.
+    EXPECT_NEAR(output[0], 0.5303F, 0.001F);
+    EXPECT_NEAR(peaks.left, 0.5303F, 0.001F);
+}
+
+TEST(Mixer, CrossfadeCombinesWithChannelFader)
+{
+    ohs::mix::Mixer mixer;
+    auto a = make_playing_state(std::vector<float>(16, 1.0F)); // 8 frames
+    ASSERT_TRUE(mixer.bind(0, *a));
+    mixer.set_gain(0, 0.5F);
+    mixer.set_crossfader(1.0F, ohs::mix::CrossfadeCurve::constant_power);
+
+    std::vector<float> output(2 * kChannels);
+    mixer.render(1.0F, output.data(), 2, kChannels);
+    // Fader 0.5 × factor A en extremo derecho (cos(π/2)≈0) → silencio para A.
+    EXPECT_NEAR(output[0], 0.0F, 1e-5F);
+
+    mixer.set_crossfader(0.0F, ohs::mix::CrossfadeCurve::constant_power);
+    mixer.render(1.0F, output.data(), 2, kChannels);
+    EXPECT_FLOAT_EQ(output[0], 0.5F); // fader 0.5 × factor 1.0
+}
+
+TEST(Mixer, CrossfadeFactorsAreMonotonic)
+{
+    ohs::mix::Mixer mixer;
+    auto a = make_playing_state(std::vector<float>(256, 1.0F));
+    ASSERT_TRUE(mixer.bind(0, *a));
+
+    float previous = 2.0F;
+    for (int step = 0; step <= 10; ++step) {
+        mixer.set_crossfader(static_cast<float>(step) / 10.0F, ohs::mix::CrossfadeCurve::constant_power);
+        std::vector<float> output(2 * kChannels);
+        mixer.render(1.0F, output.data(), 2, kChannels);
+        EXPECT_LE(output[0], previous);
+        previous = output[0];
+    }
 }
 
 TEST(Mixer, MasterClampWithNaN)

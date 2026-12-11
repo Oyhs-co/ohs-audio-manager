@@ -58,6 +58,10 @@ public:
     void set_channel_gain(int deck_index, float gain) noexcept;
     [[nodiscard]] float channel_gain(int deck_index) const noexcept;
 
+    // Crossfader (VS-02.5): 0 = solo A, 1 = solo B. No puede fallar.
+    void set_crossfader(float position) noexcept;
+    [[nodiscard]] float crossfader_position() const noexcept;
+
     // Telemetría para presentación (VS-01.8): solo lectura de atómicos.
     [[nodiscard]] PlaybackView snapshot(int deck_index) const noexcept;
 
