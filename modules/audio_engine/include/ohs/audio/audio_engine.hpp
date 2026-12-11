@@ -78,6 +78,9 @@ public:
     [[nodiscard]] std::expected<void, AudioError> stop();
 
     [[nodiscard]] PlaybackStatus playback_status() const noexcept;
+    [[nodiscard]] std::uint64_t playback_position_frames() const noexcept;
+    [[nodiscard]] float level_left() const noexcept;
+    [[nodiscard]] float level_right() const noexcept;
 
     // Volumen [0,1]; valores fuera de rango o NaN se recortan (VS-01.7).
     // Efecto inmediato en el bloque siguiente; válido en cualquier estado.

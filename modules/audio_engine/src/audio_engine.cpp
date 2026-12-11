@@ -277,6 +277,21 @@ PlaybackStatus AudioEngine::playback_status() const noexcept
     return impl_->playback.status.load(std::memory_order_acquire);
 }
 
+std::uint64_t AudioEngine::playback_position_frames() const noexcept
+{
+    return impl_->playback.read_frame.load(std::memory_order_relaxed);
+}
+
+float AudioEngine::level_left() const noexcept
+{
+    return impl_->playback.level_left.load(std::memory_order_relaxed);
+}
+
+float AudioEngine::level_right() const noexcept
+{
+    return impl_->playback.level_right.load(std::memory_order_relaxed);
+}
+
 void AudioEngine::set_volume(float gain) noexcept
 {
     // Límites definidos: [0,1]; NaN o negativo → 0, >1 → 1 (sin boost: clipping).
@@ -307,6 +322,8 @@ std::expected<void, AudioError> AudioEngine::pause()
     // Detener el dispositivo congela el callback y con él la posición (read_frame).
     ma_device_stop(&impl_->device);
     impl_->device_started = false;
+    impl_->playback.level_left.store(0.0F, std::memory_order_relaxed);
+    impl_->playback.level_right.store(0.0F, std::memory_order_relaxed);
     impl_->playback.status.store(PlaybackStatus::paused, std::memory_order_release);
     return {};
 }
@@ -346,6 +363,8 @@ std::expected<void, AudioError> AudioEngine::stop()
         impl_->device_started = false;
     }
     impl_->playback.read_frame.store(0, std::memory_order_relaxed);
+    impl_->playback.level_left.store(0.0F, std::memory_order_relaxed);
+    impl_->playback.level_right.store(0.0F, std::memory_order_relaxed);
     impl_->playback.status.store(PlaybackStatus::idle, std::memory_order_release);
     return {};
 }

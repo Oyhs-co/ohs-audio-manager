@@ -19,6 +19,18 @@ enum class PlaybackCommandError
     invalid_transition,
 };
 
+// Vista de presentación: lecturas de atómicos del motor (no snapshot atómico
+// consistente entre campos; suficiente para mostrar texto y barras).
+struct PlaybackView
+{
+    ohs::audio::PlaybackStatus status{ohs::audio::PlaybackStatus::idle};
+    double position_seconds{0.0};
+    double duration_seconds{0.0};
+    float level_left{0.0F};
+    float level_right{0.0F};
+    std::string track_name;
+};
+
 // Caso de uso de reproducción (§19.2): coordina carga y transporte sobre el
 // motor de audio. La presentación solo habla con este servicio para playback.
 class PlaybackService
@@ -40,6 +52,9 @@ public:
     // Volumen [0,1]; el motor recorta valores fuera de rango. No puede fallar.
     void set_volume(float gain) noexcept;
     [[nodiscard]] float volume() const noexcept;
+
+    // Telemetría para presentación (VS-01.8): solo lectura de atómicos del motor.
+    [[nodiscard]] PlaybackView snapshot() const noexcept;
 
     void clear_track();
     [[nodiscard]] bool has_track() const noexcept;

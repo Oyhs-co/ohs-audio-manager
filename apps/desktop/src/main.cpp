@@ -7,6 +7,7 @@
 #include <ohs/audio/device_selection.hpp>
 #include <ohs/version.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <filesystem>
 #include <memory>
@@ -66,16 +67,25 @@ public:
         volume_row->Add(volume_label_, 0, wxALIGN_CENTRE_VERTICAL);
         sizer->Add(volume_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
+        auto* meter_row = new wxBoxSizer(wxHORIZONTAL);
+        meter_row->Add(new wxStaticText(panel, wxID_ANY, "L"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
+        level_left_gauge_ = new wxGauge(panel, wxID_ANY, 100);
+        meter_row->Add(level_left_gauge_, 1, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 8);
+        meter_row->Add(new wxStaticText(panel, wxID_ANY, "R"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
+        level_right_gauge_ = new wxGauge(panel, wxID_ANY, 100);
+        meter_row->Add(level_right_gauge_, 1, wxALIGN_CENTRE_VERTICAL);
+        sizer->Add(meter_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+
         sizer->Add(status_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
         panel->SetSizer(sizer);
 
         RefreshDevices();
         UpdateDeviceStatus(selection_fell_back);
 
-        // Telemetría provisional: sondeo cada 100 ms hasta VS-01.8.
+        // Telemetría: sondeo de atómicos cada 50 ms (VS-01.8).
         status_timer_.SetOwner(this);
         Bind(wxEVT_TIMER, [this](auto&) { PollPlaybackStatus(); });
-        status_timer_.Start(100);
+        status_timer_.Start(50);
     }
 
 private:
@@ -192,14 +202,24 @@ private:
 
     void PollPlaybackStatus()
     {
-        const wxString track = wxString::FromUTF8(service_.track_name());
-        switch (service_.playback_status()) {
+        const auto view = service_.snapshot();
+        const wxString track = wxString::FromUTF8(view.track_name);
+
+        // Suavizado visual del medidor: decaimiento en la presentación, no en el motor.
+        const int target_left = static_cast<int>(view.level_left * 100.0F + 0.5F);
+        const int target_right = static_cast<int>(view.level_right * 100.0F + 0.5F);
+        level_left_gauge_->SetValue(std::max(target_left, level_left_gauge_->GetValue() * 7 / 10));
+        level_right_gauge_->SetValue(std::max(target_right, level_right_gauge_->GetValue() * 7 / 10));
+
+        switch (view.status) {
         case ohs::audio::PlaybackStatus::playing:
-            status_->SetLabel("Reproduciendo: " + track);
+            status_->SetLabel("Reproduciendo: " + track + "  " + FormatTime(view.position_seconds) + " / "
+                              + FormatTime(view.duration_seconds));
             pause_button_->SetLabel("&Pausar");
             break;
         case ohs::audio::PlaybackStatus::paused:
-            status_->SetLabel("En pausa: " + track);
+            status_->SetLabel("En pausa: " + track + "  " + FormatTime(view.position_seconds) + " / "
+                              + FormatTime(view.duration_seconds));
             pause_button_->SetLabel("&Reanudar");
             break;
         case ohs::audio::PlaybackStatus::finished:
@@ -212,10 +232,15 @@ private:
             pause_button_->SetLabel("&Pausar");
             break;
         }
-        const auto state = service_.playback_status();
-        pause_button_->Enable(state == ohs::audio::PlaybackStatus::playing
-                              || state == ohs::audio::PlaybackStatus::paused);
-        stop_button_->Enable(state != ohs::audio::PlaybackStatus::idle);
+        pause_button_->Enable(view.status == ohs::audio::PlaybackStatus::playing
+                              || view.status == ohs::audio::PlaybackStatus::paused);
+        stop_button_->Enable(view.status != ohs::audio::PlaybackStatus::idle);
+    }
+
+    static wxString FormatTime(double seconds)
+    {
+        const int total = static_cast<int>(seconds + 0.5);
+        return wxString::Format("%02d:%02d", total / 60, total % 60);
     }
 
     void UpdateDeviceStatus(bool fell_back)
@@ -240,6 +265,8 @@ private:
     wxButton* stop_button_ = nullptr;
     wxSlider* volume_slider_ = nullptr;
     wxStaticText* volume_label_ = nullptr;
+    wxGauge* level_left_gauge_ = nullptr;
+    wxGauge* level_right_gauge_ = nullptr;
     wxStaticText* status_ = nullptr;
     std::vector<ohs::audio::AudioDeviceInfo> devices_;
     wxTimer status_timer_;

@@ -80,6 +80,18 @@ float PlaybackService::volume() const noexcept
     return engine_.volume();
 }
 
+PlaybackView PlaybackService::snapshot() const noexcept
+{
+    PlaybackView view;
+    view.status = engine_.playback_status();
+    view.position_seconds = static_cast<double>(engine_.playback_position_frames()) / 48000.0;
+    view.duration_seconds = track_.has_value() ? track_->duration_seconds : 0.0;
+    view.level_left = engine_.level_left();
+    view.level_right = engine_.level_right();
+    view.track_name = track_name_;
+    return view;
+}
+
 void PlaybackService::clear_track()
 {
     track_.reset();

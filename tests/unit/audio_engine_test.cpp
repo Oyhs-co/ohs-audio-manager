@@ -235,6 +235,36 @@ TEST(AudioEngine, SetVolumeClampsToDefinedLimits)
     EXPECT_FLOAT_EQ(engine.volume(), 0.75F);
 }
 
+TEST(AudioEngine, PositionAndLevelTelemetryWithNullDevice)
+{
+    AudioEngine engine;
+    ASSERT_TRUE(engine.init(Backend::null).has_value());
+    ASSERT_TRUE(engine.open_output().has_value());
+
+    ohs::audio::DecodedAudio audio;
+    audio.channels = 2;
+    audio.sample_rate = 48000;
+    audio.samples.assign(48000 * 2, 0.5F); // 1 s no silencioso
+    const auto wait_ms = [&](auto ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); };
+
+    ASSERT_TRUE(engine.play(audio).has_value());
+    wait_ms(300);
+    EXPECT_GT(engine.playback_position_frames(), 0u);
+    EXPECT_GT(engine.level_left(), 0.0F);
+    EXPECT_GT(engine.level_right(), 0.0F);
+
+    ASSERT_TRUE(engine.pause().has_value());
+    const auto frozen_position = engine.playback_position_frames();
+    wait_ms(200);
+    EXPECT_EQ(engine.playback_position_frames(), frozen_position);
+    EXPECT_FLOAT_EQ(engine.level_left(), 0.0F);
+    EXPECT_FLOAT_EQ(engine.level_right(), 0.0F);
+
+    ASSERT_TRUE(engine.stop().has_value());
+    EXPECT_EQ(engine.playback_position_frames(), 0u);
+    EXPECT_FLOAT_EQ(engine.level_left(), 0.0F);
+}
+
 TEST(AudioEngine, InvalidTransitionsFail)
 {
     AudioEngine engine;

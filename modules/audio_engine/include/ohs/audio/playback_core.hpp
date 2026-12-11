@@ -22,7 +22,9 @@ struct PlaybackState
     std::vector<float> samples; // f32 intercalado estéreo
     std::atomic_uint64_t read_frame{0};
     std::atomic<PlaybackStatus> status{PlaybackStatus::idle};
-    std::atomic<float> gain{1.0F}; // volumen [0,1]; preferencia de usuario, no se toca en reset()
+    std::atomic<float> gain{1.0F};  // volumen [0,1]; preferencia de usuario, no se toca en reset()
+    std::atomic<float> level_left{0.0F};  // pico del último bloque (telemetría VS-01.8)
+    std::atomic<float> level_right{0.0F};
 
     // Llamar solo con el callback de audio detenido.
     void reset(const float* data, size_t sample_count);

@@ -100,6 +100,35 @@ TEST(PlaybackCore, GainChangeAppliesOnNextRender)
     EXPECT_FLOAT_EQ(output[0], 0.25F);
 }
 
+TEST(PlaybackCore, PublishesPerChannelPeaksWithGain)
+{
+    ohs::audio::PlaybackState state;
+    state.samples = {0.5F, -1.0F, 0.25F, 0.0F}; // 2 frames: L/R
+    state.status.store(ohs::audio::PlaybackStatus::playing);
+    state.gain.store(0.5F);
+
+    std::vector<float> output(2 * kChannels);
+    ohs::audio::render_playback(state, output.data(), 2, kChannels);
+
+    EXPECT_FLOAT_EQ(state.level_left.load(), 0.25F);  // pico de |0.5, 0.25| × 0.5
+    EXPECT_FLOAT_EQ(state.level_right.load(), 0.5F);  // pico de |−1.0, 0.0| × 0.5
+}
+
+TEST(PlaybackCore, LevelsZeroWhenNotPlaying)
+{
+    ohs::audio::PlaybackState state;
+    state.samples = {1.0F, 1.0F, 1.0F, 1.0F};
+    state.level_left.store(0.9F);
+    state.level_right.store(0.9F);
+    state.status.store(ohs::audio::PlaybackStatus::paused);
+
+    std::vector<float> output(2 * kChannels);
+    ohs::audio::render_playback(state, output.data(), 2, kChannels);
+
+    EXPECT_FLOAT_EQ(state.level_left.load(), 0.0F);
+    EXPECT_FLOAT_EQ(state.level_right.load(), 0.0F);
+}
+
 TEST(PlaybackCore, EndOfFileMarksFinishedAndPadsSilence)
 {
     ohs::audio::PlaybackState state;
