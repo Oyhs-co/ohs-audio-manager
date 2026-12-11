@@ -3,11 +3,11 @@ add_executable(unit_tests
     audio_engine_test.cpp
     device_selection_test.cpp
     wav_loader_test.cpp
-    playback_core_test.cpp
+    mixer_test.cpp
     playback_service_test.cpp
     deck_test.cpp
 )
-target_link_libraries(unit_tests PRIVATE GTest::gtest_main audio_engine playback_service deck_engine)
+target_link_libraries(unit_tests PRIVATE GTest::gtest_main audio_engine playback_service deck_engine mixer_engine)
 target_include_directories(unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/apps/desktop/include)
 
 include(GoogleTest)

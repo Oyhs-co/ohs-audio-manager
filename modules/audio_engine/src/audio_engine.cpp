@@ -1,8 +1,9 @@
 #include <ohs/audio/audio_engine.hpp>
 
+#include <ohs/mix/mixer.hpp>
+
 #include <miniaudio.h>
 #include <algorithm>
-#include <array>
 #include <span>
 
 namespace ohs::audio {
@@ -48,10 +49,10 @@ AudioDeviceInfo make_device_info(const ma_device_info& info)
     };
 }
 
-// Telemetría y slots compartidos con los callbacks de audio (§6.1: solo atómicos).
+// Telemetría y mixer compartidos con los callbacks de audio (§6.1: solo atómicos).
 struct EngineTelemetry
 {
-    std::array<PlaybackSlot, kMaxPlaybackSlots> slots;
+    ohs::mix::Mixer mixer;
     std::atomic<float> master_gain{1.0F};
     std::atomic<float> level_left{0.0F};
     std::atomic<float> level_right{0.0F};
@@ -62,8 +63,9 @@ struct EngineTelemetry
 void playback_data_callback(ma_device* device, void* output, const void* /*input*/, ma_uint32 frame_count)
 {
     auto* telemetry = static_cast<EngineTelemetry*>(device->pUserData);
-    const MixPeaks peaks = render_mix(telemetry->slots, telemetry->master_gain.load(std::memory_order_relaxed),
-                                      static_cast<float*>(output), frame_count, device->playback.channels);
+    const MixPeaks peaks = telemetry->mixer.render(telemetry->master_gain.load(std::memory_order_relaxed),
+                                                   static_cast<float*>(output), frame_count,
+                                                   device->playback.channels);
     telemetry->level_left.store(peaks.left, std::memory_order_relaxed);
     telemetry->level_right.store(peaks.right, std::memory_order_relaxed);
 }
@@ -87,7 +89,7 @@ void device_notification_callback(const ma_device_notification* notification)
         event = DeviceEventType::other;
         break;
     }
-    process_device_notification(telemetry->slots, telemetry->device_lost, event);
+    process_device_notification(telemetry->mixer.sources(), telemetry->device_lost, event);
 }
 
 } // namespace
@@ -300,9 +302,9 @@ std::expected<void, AudioError> AudioEngine::recover_output(const std::string& h
 
 bool AudioEngine::register_deck(PlaybackState& state)
 {
-    for (PlaybackSlot& slot : impl_->telemetry.slots) {
-        if (slot.state.load(std::memory_order_acquire) == nullptr) {
-            slot.state.store(&state, std::memory_order_release);
+    // Vincula el deck al primer canal libre del mixer (VS-02.3).
+    for (int i = 0; i < static_cast<int>(ohs::mix::kMixerChannelCount); ++i) {
+        if (impl_->telemetry.mixer.bind(i, state)) {
             return true;
         }
     }
@@ -311,11 +313,7 @@ bool AudioEngine::register_deck(PlaybackState& state)
 
 void AudioEngine::unregister_deck(PlaybackState& state)
 {
-    for (PlaybackSlot& slot : impl_->telemetry.slots) {
-        if (slot.state.load(std::memory_order_acquire) == &state) {
-            slot.state.store(nullptr, std::memory_order_release);
-        }
-    }
+    impl_->telemetry.mixer.unbind_source(state);
 }
 
 void AudioEngine::set_volume(float gain) noexcept

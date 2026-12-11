@@ -6,7 +6,7 @@ add_library(audio_engine STATIC
     src/miniaudio_impl.cpp
 )
 target_include_directories(audio_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(audio_engine PRIVATE miniaudio_headers)
+target_link_libraries(audio_engine PRIVATE miniaudio_headers mixer_engine)
 target_compile_features(audio_engine PUBLIC cxx_std_23)
 
 # miniaudio_impl.cpp contiene código de terceros: silenciar warnings de ese TU.

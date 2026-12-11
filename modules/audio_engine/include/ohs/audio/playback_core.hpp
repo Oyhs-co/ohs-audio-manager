@@ -68,16 +68,18 @@ struct MixPeaks
     float right{0.0F};
 };
 
-// Mezcla todos los decks registrados en `output`: suma con ganancia de deck,
-// aplica ganancia master y recorta a [-1,1] (VS-02.1). Devuelve los picos del
-// bloque final por canal (telemetría del medidor master). Sin locks ni allocations.
-[[nodiscard]] MixPeaks render_mix(std::span<PlaybackSlot> slots, float master_gain, float* output,
-                                  size_t frame_count, std::uint32_t channels);
+// Mezcla los canales en `output` (VS-02.3): por canal, fuente × (ganancia deck
+// × ganancia de canal); luego master y clamp [-1,1]. `gains` debe tener la
+// misma longitud que `sources`. Devuelve los picos del bloque final por canal.
+// Sin locks ni allocations.
+[[nodiscard]] MixPeaks render_channels(std::span<const PlaybackSlot> sources, std::span<const float> gains,
+                                       float master_gain, float* output, size_t frame_count,
+                                       std::uint32_t channels);
 
 // Procesa una notificación de dispositivo (VS-01.9). Tiempo-real-seguro: solo
 // escrituras atómicas. Regla de pérdida: `stopped` con algún deck `playing`
 // significa que el dispositivo se perdió de forma inesperada.
-void process_device_notification(std::span<PlaybackSlot> slots, std::atomic<bool>& device_lost,
+void process_device_notification(std::span<const PlaybackSlot> slots, std::atomic<bool>& device_lost,
                                  DeviceEventType event);
 
 } // namespace ohs::audio

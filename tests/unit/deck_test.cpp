@@ -34,8 +34,9 @@ struct DeckHarness
     {
         std::array<ohs::audio::PlaybackSlot, ohs::audio::kMaxPlaybackSlots> slots;
         slots[0].state.store(&deck.state());
+        std::array<float, ohs::audio::kMaxPlaybackSlots> gains{1.0F, 1.0F, 1.0F, 1.0F};
         std::vector<float> output(static_cast<size_t>(frames) * 2);
-        ohs::audio::render_mix(slots, 1.0F, output.data(), static_cast<size_t>(frames), 2);
+        ohs::audio::render_channels(slots, gains, 1.0F, output.data(), static_cast<size_t>(frames), 2);
     }
 };
 
