@@ -29,6 +29,7 @@ enum class AudioError
     output_not_open,
     playback_invalid,
     playback_start_failed,
+    invalid_transition,
 };
 
 // Capacidades que el backend realmente expone; 0 en canales o sample rates = sin restricción reportada.
@@ -67,8 +68,15 @@ public:
     [[nodiscard]] std::optional<AudioDeviceInfo> active_device() const;
 
     // Reproduce el audio decodificado (f32 estéreo 48 kHz) hasta el final.
-    // Reinicia desde el principio si ya estaba sonando. El pausado/stop explícito es VS-01.6.
+    // Reinicia desde el principio desde cualquier estado.
     [[nodiscard]] std::expected<void, AudioError> play(const DecodedAudio& audio);
+
+    // Transporte (VS-01.6): solo válidos desde el hilo de UI, nunca desde el callback.
+    // Transiciones inválidas devuelven invalid_transition (§16.2).
+    [[nodiscard]] std::expected<void, AudioError> pause();
+    [[nodiscard]] std::expected<void, AudioError> resume();
+    [[nodiscard]] std::expected<void, AudioError> stop();
+
     [[nodiscard]] PlaybackStatus playback_status() const noexcept;
 
 private:

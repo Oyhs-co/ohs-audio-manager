@@ -110,6 +110,9 @@ std::expected<void, AudioError> AudioEngine::shutdown()
     if (impl_->device_valid) {
         ma_device_uninit(&impl_->device);
         impl_->device_valid = false;
+        impl_->device_started = false;
+        impl_->playback.read_frame.store(0, std::memory_order_relaxed);
+        impl_->playback.status.store(PlaybackStatus::idle, std::memory_order_release);
         impl_->active = {};
     }
     ma_context_uninit(&impl_->context);
@@ -205,6 +208,7 @@ std::expected<void, AudioError> AudioEngine::open_output(const std::string& back
     }
     impl_->device_valid = true;
     impl_->device_started = false;
+    impl_->playback.read_frame.store(0, std::memory_order_relaxed);
     impl_->playback.status.store(PlaybackStatus::idle, std::memory_order_release);
     impl_->active = make_device_info(*chosen);
     return {};
@@ -220,6 +224,9 @@ std::expected<void, AudioError> AudioEngine::close_output()
     }
     ma_device_uninit(&impl_->device);
     impl_->device_valid = false;
+    impl_->device_started = false;
+    impl_->playback.read_frame.store(0, std::memory_order_relaxed);
+    impl_->playback.status.store(PlaybackStatus::idle, std::memory_order_release);
     impl_->active = {};
     return {};
 }
@@ -268,6 +275,63 @@ std::expected<void, AudioError> AudioEngine::play(const DecodedAudio& audio)
 PlaybackStatus AudioEngine::playback_status() const noexcept
 {
     return impl_->playback.status.load(std::memory_order_acquire);
+}
+
+std::expected<void, AudioError> AudioEngine::pause()
+{
+    if (!impl_->context_valid) {
+        return std::unexpected(AudioError::not_initialized);
+    }
+    if (!impl_->device_valid) {
+        return std::unexpected(AudioError::output_not_open);
+    }
+    if (impl_->playback.status.load(std::memory_order_acquire) != PlaybackStatus::playing) {
+        return std::unexpected(AudioError::invalid_transition);
+    }
+    // Detener el dispositivo congela el callback y con él la posición (read_frame).
+    ma_device_stop(&impl_->device);
+    impl_->device_started = false;
+    impl_->playback.status.store(PlaybackStatus::paused, std::memory_order_release);
+    return {};
+}
+
+std::expected<void, AudioError> AudioEngine::resume()
+{
+    if (!impl_->context_valid) {
+        return std::unexpected(AudioError::not_initialized);
+    }
+    if (!impl_->device_valid) {
+        return std::unexpected(AudioError::output_not_open);
+    }
+    if (impl_->playback.status.load(std::memory_order_acquire) != PlaybackStatus::paused) {
+        return std::unexpected(AudioError::invalid_transition);
+    }
+    if (ma_device_start(&impl_->device) != MA_SUCCESS) {
+        return std::unexpected(AudioError::playback_start_failed);
+    }
+    impl_->device_started = true;
+    impl_->playback.status.store(PlaybackStatus::playing, std::memory_order_release);
+    return {};
+}
+
+std::expected<void, AudioError> AudioEngine::stop()
+{
+    if (!impl_->context_valid) {
+        return std::unexpected(AudioError::not_initialized);
+    }
+    if (!impl_->device_valid) {
+        return std::unexpected(AudioError::output_not_open);
+    }
+    if (impl_->playback.status.load(std::memory_order_acquire) == PlaybackStatus::idle) {
+        return std::unexpected(AudioError::invalid_transition);
+    }
+    if (impl_->device_started) {
+        ma_device_stop(&impl_->device);
+        impl_->device_started = false;
+    }
+    impl_->playback.read_frame.store(0, std::memory_order_relaxed);
+    impl_->playback.status.store(PlaybackStatus::idle, std::memory_order_release);
+    return {};
 }
 
 } // namespace ohs::audio

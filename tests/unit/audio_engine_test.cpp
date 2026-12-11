@@ -191,3 +191,66 @@ TEST(AudioEngine, PlayReachesFinishedWithNullDevice)
     EXPECT_TRUE(finished);
     EXPECT_EQ(engine.playback_status(), ohs::audio::PlaybackStatus::finished);
 }
+
+TEST(AudioEngine, TransportStateMachineWithNullDevice)
+{
+    AudioEngine engine;
+    ASSERT_TRUE(engine.init(Backend::null).has_value());
+    ASSERT_TRUE(engine.open_output().has_value());
+
+    ohs::audio::DecodedAudio audio;
+    audio.channels = 2;
+    audio.sample_rate = 48000;
+    audio.samples.assign(48000 * 2, 0.25F); // 1 segundo
+    const auto status = [&] { return engine.playback_status(); };
+    const auto wait_ms = [&](auto ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); };
+
+    ASSERT_TRUE(engine.play(audio).has_value());
+    wait_ms(300); // ~300 ms reproducidos
+    ASSERT_TRUE(engine.pause().has_value());
+    EXPECT_EQ(status(), ohs::audio::PlaybackStatus::paused);
+
+    // Si la pausa no detuviera el callback, el archivo de 1 s llegaría a finished aquí.
+    wait_ms(200);
+    EXPECT_EQ(status(), ohs::audio::PlaybackStatus::paused);
+
+    ASSERT_TRUE(engine.resume().has_value());
+    EXPECT_EQ(status(), ohs::audio::PlaybackStatus::playing);
+
+    ASSERT_TRUE(engine.stop().has_value());
+    EXPECT_EQ(status(), ohs::audio::PlaybackStatus::idle);
+}
+
+TEST(AudioEngine, InvalidTransitionsFail)
+{
+    AudioEngine engine;
+    ASSERT_TRUE(engine.init(Backend::null).has_value());
+    ASSERT_TRUE(engine.open_output().has_value());
+
+    EXPECT_EQ(engine.pause().error(), AudioError::invalid_transition);
+    EXPECT_EQ(engine.resume().error(), AudioError::invalid_transition);
+    EXPECT_EQ(engine.stop().error(), AudioError::invalid_transition);
+}
+
+TEST(AudioEngine, PlayAfterFinishedRestarts)
+{
+    AudioEngine engine;
+    ASSERT_TRUE(engine.init(Backend::null).has_value());
+    ASSERT_TRUE(engine.open_output().has_value());
+
+    ohs::audio::DecodedAudio audio;
+    audio.channels = 2;
+    audio.sample_rate = 48000;
+    audio.samples.assign(4800 * 2, 0.25F); // 100 ms
+
+    ASSERT_TRUE(engine.play(audio).has_value());
+    bool finished = false;
+    for (int i = 0; i < 30 && !finished; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        finished = engine.playback_status() == ohs::audio::PlaybackStatus::finished;
+    }
+    ASSERT_TRUE(finished);
+
+    ASSERT_TRUE(engine.stop().has_value());
+    EXPECT_EQ(engine.playback_status(), ohs::audio::PlaybackStatus::idle);
+}

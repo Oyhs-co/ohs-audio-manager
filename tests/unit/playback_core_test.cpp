@@ -44,6 +44,20 @@ TEST(PlaybackCore, RendersFramesAndAdvancesPosition)
     EXPECT_EQ(state.status.load(), ohs::audio::PlaybackStatus::playing);
 }
 
+TEST(PlaybackCore, PausedOutputsSilenceWithoutAdvancing)
+{
+    ohs::audio::PlaybackState state;
+    state.reset(make_samples(8).data(), 16);
+    state.read_frame.store(2);
+    state.status.store(ohs::audio::PlaybackStatus::paused);
+
+    std::vector<float> output(2 * kChannels, 1.0F);
+    ohs::audio::render_playback(state, output.data(), 2, kChannels);
+
+    EXPECT_EQ(output, (std::vector<float>(2 * kChannels, 0.0F)));
+    EXPECT_EQ(state.read_frame.load(), 2u);
+}
+
 TEST(PlaybackCore, EndOfFileMarksFinishedAndPadsSilence)
 {
     ohs::audio::PlaybackState state;

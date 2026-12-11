@@ -10,6 +10,7 @@ enum class PlaybackStatus
 {
     idle,
     playing,
+    paused,
     finished,
 };
 

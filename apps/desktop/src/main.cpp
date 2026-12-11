@@ -39,10 +39,18 @@ public:
         use_button->Bind(wxEVT_BUTTON, [this](auto&) { UseSelectedDevice(); });
         load_button->Bind(wxEVT_BUTTON, [this](auto&) { LoadAudioFile(); });
         play_button_->Bind(wxEVT_BUTTON, [this](auto&) { PlayTrack(); });
+        pause_button_ = new wxButton(panel, wxID_ANY, "&Pausar");
+        pause_button_->Enable(false);
+        pause_button_->Bind(wxEVT_BUTTON, [this](auto&) { PauseOrResume(); });
+        stop_button_ = new wxButton(panel, wxID_ANY, "&Detener");
+        stop_button_->Enable(false);
+        stop_button_->Bind(wxEVT_BUTTON, [this](auto&) { StopTrack(); });
 
         auto* buttons = new wxBoxSizer(wxHORIZONTAL);
         buttons->Add(load_button, 0, wxRIGHT, 8);
         buttons->Add(play_button_, 0, wxRIGHT, 8);
+        buttons->Add(pause_button_, 0, wxRIGHT, 8);
+        buttons->Add(stop_button_, 0, wxRIGHT, 8);
         buttons->Add(use_button, 0, wxRIGHT, 8);
         buttons->Add(refresh_button, 0);
 
@@ -144,20 +152,51 @@ private:
         }
     }
 
+    void PauseOrResume()
+    {
+        auto result = service_.playback_status() == ohs::audio::PlaybackStatus::paused
+                          ? service_.resume()
+                          : service_.pause();
+        if (!result.has_value()) {
+            wxMessageBox("No se pudo cambiar el estado de reproducción.",
+                         wxString(ohs::app_title()), wxOK | wxICON_ERROR);
+        }
+    }
+
+    void StopTrack()
+    {
+        if (auto result = service_.stop(); !result.has_value()) {
+            wxMessageBox("No se pudo detener la reproducción.",
+                         wxString(ohs::app_title()), wxOK | wxICON_ERROR);
+        }
+    }
+
     void PollPlaybackStatus()
     {
+        const wxString track = wxString::FromUTF8(service_.track_name());
         switch (service_.playback_status()) {
         case ohs::audio::PlaybackStatus::playing:
-            status_->SetLabel("Reproduciendo: " + wxString::FromUTF8(service_.track_name()));
+            status_->SetLabel("Reproduciendo: " + track);
+            pause_button_->SetLabel("&Pausar");
+            break;
+        case ohs::audio::PlaybackStatus::paused:
+            status_->SetLabel("En pausa: " + track);
+            pause_button_->SetLabel("&Reanudar");
             break;
         case ohs::audio::PlaybackStatus::finished:
             if (service_.has_track()) {
-                status_->SetLabel("Reproducción finalizada: " + wxString::FromUTF8(service_.track_name()));
+                status_->SetLabel("Reproducción finalizada: " + track);
             }
+            pause_button_->SetLabel("&Pausar");
             break;
         case ohs::audio::PlaybackStatus::idle:
+            pause_button_->SetLabel("&Pausar");
             break;
         }
+        const auto state = service_.playback_status();
+        pause_button_->Enable(state == ohs::audio::PlaybackStatus::playing
+                              || state == ohs::audio::PlaybackStatus::paused);
+        stop_button_->Enable(state != ohs::audio::PlaybackStatus::idle);
     }
 
     void UpdateDeviceStatus(bool fell_back)
@@ -178,6 +217,8 @@ private:
     wxFileConfig& config_;
     wxListBox* device_list_ = nullptr;
     wxButton* play_button_ = nullptr;
+    wxButton* pause_button_ = nullptr;
+    wxButton* stop_button_ = nullptr;
     wxStaticText* status_ = nullptr;
     std::vector<ohs::audio::AudioDeviceInfo> devices_;
     wxTimer status_timer_;

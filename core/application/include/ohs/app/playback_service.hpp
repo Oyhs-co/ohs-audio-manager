@@ -16,6 +16,7 @@ enum class PlaybackCommandError
     not_initialized,
     output_not_open,
     playback_failed,
+    invalid_transition,
 };
 
 // Caso de uso de reproducción (§19.2): coordina carga y transporte sobre el
@@ -31,12 +32,20 @@ public:
 
     [[nodiscard]] std::expected<void, PlaybackCommandError> play();
 
+    // Transporte; solo válidos desde el hilo de UI.
+    [[nodiscard]] std::expected<void, PlaybackCommandError> pause();
+    [[nodiscard]] std::expected<void, PlaybackCommandError> resume();
+    [[nodiscard]] std::expected<void, PlaybackCommandError> stop();
+
     void clear_track();
     [[nodiscard]] bool has_track() const noexcept;
     [[nodiscard]] const std::string& track_name() const noexcept;
     [[nodiscard]] ohs::audio::PlaybackStatus playback_status() const noexcept;
 
 private:
+    [[nodiscard]] static std::unexpected<PlaybackCommandError>
+    map_command_error(ohs::audio::AudioError error);
+
     ohs::audio::AudioEngine& engine_;
     std::optional<ohs::audio::DecodedAudio> track_;
     std::string track_name_;

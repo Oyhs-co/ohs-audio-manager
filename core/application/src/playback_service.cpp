@@ -4,6 +4,20 @@
 
 namespace ohs::app {
 
+std::unexpected<PlaybackCommandError> PlaybackService::map_command_error(ohs::audio::AudioError error)
+{
+    switch (error) {
+    case ohs::audio::AudioError::not_initialized:
+        return std::unexpected(PlaybackCommandError::not_initialized);
+    case ohs::audio::AudioError::output_not_open:
+        return std::unexpected(PlaybackCommandError::output_not_open);
+    case ohs::audio::AudioError::invalid_transition:
+        return std::unexpected(PlaybackCommandError::invalid_transition);
+    default:
+        return std::unexpected(PlaybackCommandError::playback_failed);
+    }
+}
+
 PlaybackService::PlaybackService(ohs::audio::AudioEngine& engine)
     : engine_(engine)
 {
@@ -27,14 +41,31 @@ std::expected<void, PlaybackCommandError> PlaybackService::play()
         return std::unexpected(PlaybackCommandError::no_track_loaded);
     }
     if (auto result = engine_.play(*track_); !result.has_value()) {
-        switch (result.error()) {
-        case ohs::audio::AudioError::not_initialized:
-            return std::unexpected(PlaybackCommandError::not_initialized);
-        case ohs::audio::AudioError::output_not_open:
-            return std::unexpected(PlaybackCommandError::output_not_open);
-        default:
-            return std::unexpected(PlaybackCommandError::playback_failed);
-        }
+        return map_command_error(result.error());
+    }
+    return {};
+}
+
+std::expected<void, PlaybackCommandError> PlaybackService::pause()
+{
+    if (auto result = engine_.pause(); !result.has_value()) {
+        return map_command_error(result.error());
+    }
+    return {};
+}
+
+std::expected<void, PlaybackCommandError> PlaybackService::resume()
+{
+    if (auto result = engine_.resume(); !result.has_value()) {
+        return map_command_error(result.error());
+    }
+    return {};
+}
+
+std::expected<void, PlaybackCommandError> PlaybackService::stop()
+{
+    if (auto result = engine_.stop(); !result.has_value()) {
+        return map_command_error(result.error());
     }
     return {};
 }
