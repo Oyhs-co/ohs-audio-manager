@@ -4,70 +4,105 @@
 
 namespace ohs::audio {
 
-void PlaybackState::reset(const float* data, size_t sample_count)
+void PlaybackState::prepare(const float* data, size_t sample_count)
 {
-    samples.assign(data, data + sample_count);
+    const int inactive = 1 - active_buffer.load(std::memory_order_relaxed);
+    buffers[static_cast<size_t>(inactive)].assign(data, data + sample_count);
     read_frame.store(0, std::memory_order_relaxed);
+    active_buffer.store(inactive, std::memory_order_release);
+}
+
+void PlaybackState::begin_playback(const float* data, size_t sample_count)
+{
+    prepare(data, sample_count);
     status.store(PlaybackStatus::playing, std::memory_order_release);
 }
 
-void render_playback(PlaybackState& state, float* output, size_t frame_count, std::uint32_t channels)
+namespace {
+
+// Suma el estado de un deck en output; marca `finished` al agotarse su buffer.
+// El callback fija el buffer activo al inicio del bloque: si el deck prepara
+// otro track a mitad de bloque, este bloque termina con el buffer viejo y no
+// toca read_frame (la posición la gestiona quien preparó el nuevo track).
+void mix_state_into(PlaybackState& state, float* output, size_t frame_count, std::uint32_t channels)
 {
-    const size_t out_samples = frame_count * channels;
     if (state.status.load(std::memory_order_acquire) != PlaybackStatus::playing) {
-        std::fill_n(output, out_samples, 0.0F);
-        state.level_left.store(0.0F, std::memory_order_relaxed);
-        state.level_right.store(0.0F, std::memory_order_relaxed);
         return;
     }
-
+    const int my_index = state.active_buffer.load(std::memory_order_acquire);
+    const std::vector<float>& samples = state.buffers[static_cast<size_t>(my_index)];
     const size_t stride = channels;
-    const size_t total = state.samples.size();
+    const size_t total = samples.size();
     size_t src = state.read_frame.load(std::memory_order_relaxed) * stride;
-    size_t remaining = out_samples;
+    size_t remaining = frame_count * channels;
 
-    float peak_left = 0.0F;
-    float peak_right = 0.0F;
     if (src < total) {
         const size_t count = std::min(remaining, total - src);
         const float gain = state.gain.load(std::memory_order_relaxed);
-        const float* first = state.samples.data() + src;
-        if (channels == 2) {
-            // Ruta estéreo: picos por canal para el medidor (VS-01.8).
-            for (size_t i = 0; i < count; i += 2) {
-                const float left = first[i] * gain;
-                const float right = first[i + 1] * gain;
-                output[i] = left;
-                output[i + 1] = right;
-                peak_left = std::max(peak_left, std::abs(left));
-                peak_right = std::max(peak_right, std::abs(right));
-            }
-        } else {
-            // Defensa: configuraciones no estéreo publican el pico global en ambos.
-            for (size_t i = 0; i < count; ++i) {
-                const float sample = first[i] * gain;
-                output[i] = sample;
-                peak_left = std::max(peak_left, std::abs(sample));
-                peak_right = peak_left;
-            }
+        const float* first = samples.data() + src;
+        for (size_t i = 0; i < count; ++i) {
+            output[i] += first[i] * gain;
         }
         src += count;
         remaining -= count;
     }
-    if (remaining > 0) {
-        std::fill_n(output + (out_samples - remaining), remaining, 0.0F);
-        state.status.store(PlaybackStatus::finished, std::memory_order_release);
+    if (state.active_buffer.load(std::memory_order_acquire) == my_index) {
+        if (remaining > 0 && src >= total) {
+            state.status.store(PlaybackStatus::finished, std::memory_order_release);
+        }
+        state.read_frame.store(src / stride, std::memory_order_relaxed);
     }
-    state.level_left.store(peak_left, std::memory_order_relaxed);
-    state.level_right.store(peak_right, std::memory_order_relaxed);
-    state.read_frame.store(src / stride, std::memory_order_relaxed);
 }
 
-void process_device_notification(PlaybackState& playback, std::atomic<bool>& device_lost, DeviceEventType event)
+} // namespace
+
+MixPeaks render_mix(std::span<PlaybackSlot> slots, float master_gain, float* output,
+                    size_t frame_count, std::uint32_t channels)
 {
-    if (event == DeviceEventType::stopped
-        && playback.status.load(std::memory_order_acquire) == PlaybackStatus::playing) {
-        device_lost.store(true, std::memory_order_release);
+    const size_t out_samples = frame_count * channels;
+    std::fill_n(output, out_samples, 0.0F);
+
+    for (PlaybackSlot& slot : slots) {
+        PlaybackState* state = slot.state.load(std::memory_order_acquire);
+        if (state != nullptr) {
+            mix_state_into(*state, output, frame_count, channels);
+        }
+    }
+
+    // Ganancia master y clamp; picos por canal de la señal final.
+    MixPeaks peaks;
+    for (size_t i = 0; i < out_samples; ++i) {
+        float sample = output[i] * master_gain;
+        sample = std::clamp(sample, -1.0F, 1.0F);
+        output[i] = sample;
+        const float magnitude = std::abs(sample);
+        if (channels == 2) {
+            if (i % 2 == 0) {
+                peaks.left = std::max(peaks.left, magnitude);
+            } else {
+                peaks.right = std::max(peaks.right, magnitude);
+            }
+        } else {
+            peaks.left = std::max(peaks.left, magnitude);
+            peaks.right = peaks.left;
+        }
+    }
+    return peaks;
+}
+
+void process_device_notification(std::span<PlaybackSlot> slots, std::atomic<bool>& device_lost,
+                                 DeviceEventType event)
+{
+    if (event != DeviceEventType::stopped) {
+        return;
+    }
+    for (const PlaybackSlot& slot : slots) {
+        const PlaybackState* state = slot.state.load(std::memory_order_acquire);
+        if (state != nullptr
+            && state->status.load(std::memory_order_acquire) == PlaybackStatus::playing) {
+            device_lost.store(true, std::memory_order_release);
+            return;
+        }
     }
 }
 

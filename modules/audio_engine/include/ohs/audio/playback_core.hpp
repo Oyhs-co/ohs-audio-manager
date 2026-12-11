@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace ohs::audio {
@@ -23,30 +25,59 @@ enum class DeviceEventType
     other,
 };
 
-// Estado de reproducción compartido entre la UI y el callback de audio.
-// Contrato de concurrencia (§6.1): `samples` solo se escribe con el callback
-// detenido; mientras suena, solo cambian los atómicos (sin locks ni allocations).
+// Estado de reproducción de UN deck. Contrato de concurrencia (§6.1):
+// doble buffer con flip atómico — el callback lee siempre el buffer activo
+// (válido aunque se prepare otro track a mitad de bloque) y solo cambian
+// atómicos mientras suena. Sin locks ni allocations en la ruta de audio.
 struct PlaybackState
 {
-    std::vector<float> samples; // f32 intercalado estéreo
+    // Escribe `data` en el buffer inactivo y lo activa; no cambia el status.
+    // Llamar solo desde el hilo del deck (UI/worker), nunca desde el callback.
+    void prepare(const float* data, size_t sample_count);
+
+    // prepare + playing: arranque/reinicio de reproducción.
+    void begin_playback(const float* data, size_t sample_count);
+
+    std::array<std::vector<float>, 2> buffers; // f32 intercalado estéreo
+    std::atomic<int> active_buffer{0};
     std::atomic_uint64_t read_frame{0};
     std::atomic<PlaybackStatus> status{PlaybackStatus::idle};
-    std::atomic<float> gain{1.0F};  // volumen [0,1]; preferencia de usuario, no se toca en reset()
-    std::atomic<float> level_left{0.0F};  // pico del último bloque (telemetría VS-01.8)
-    std::atomic<float> level_right{0.0F};
-
-    // Llamar solo con el callback de audio detenido.
-    void reset(const float* data, size_t sample_count);
+    std::atomic<float> gain{1.0F}; // volumen del deck [0,1]; preferencia, no se toca en prepare
 };
 
-// Núcleo puro del callback de audio: escribe hasta `frame_count` frames en
-// `output`, avanza la posición y marca `finished` al llegar al final del
-// buffer (rellenando con silencio). Sin locks, allocations ni syscalls.
-void render_playback(PlaybackState& state, float* output, size_t frame_count, std::uint32_t channels);
+// Ranura fija del mezclador (§6.1: preasignada, sin allocations en callback).
+struct PlaybackSlot
+{
+    std::atomic<PlaybackState*> state{nullptr}; // nullptr = slot libre
+};
+
+inline constexpr std::size_t kMaxPlaybackSlots = 4;
+
+// Límite de ganancia compartido por master y decks (§VS-01.7: [0,1], sin boost).
+inline float clamp_gain(float gain) noexcept
+{
+    if (!(gain >= 0.0F)) {
+        return 0.0F; // NaN o negativo
+    }
+    return gain > 1.0F ? 1.0F : gain;
+}
+
+struct MixPeaks
+{
+    float left{0.0F};
+    float right{0.0F};
+};
+
+// Mezcla todos los decks registrados en `output`: suma con ganancia de deck,
+// aplica ganancia master y recorta a [-1,1] (VS-02.1). Devuelve los picos del
+// bloque final por canal (telemetría del medidor master). Sin locks ni allocations.
+[[nodiscard]] MixPeaks render_mix(std::span<PlaybackSlot> slots, float master_gain, float* output,
+                                  size_t frame_count, std::uint32_t channels);
 
 // Procesa una notificación de dispositivo (VS-01.9). Tiempo-real-seguro: solo
-// escrituras atómicas. Regla de pérdida: `stopped` mientras `playing` significa
-// que el dispositivo se perdió de forma inesperada.
-void process_device_notification(PlaybackState& playback, std::atomic<bool>& device_lost, DeviceEventType event);
+// escrituras atómicas. Regla de pérdida: `stopped` con algún deck `playing`
+// significa que el dispositivo se perdió de forma inesperada.
+void process_device_notification(std::span<PlaybackSlot> slots, std::atomic<bool>& device_lost,
+                                 DeviceEventType event);
 
 } // namespace ohs::audio

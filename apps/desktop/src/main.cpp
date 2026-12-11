@@ -174,9 +174,8 @@ private:
 
     void PauseOrResume()
     {
-        auto result = service_.playback_status() == ohs::audio::PlaybackStatus::paused
-                          ? service_.resume()
-                          : service_.pause();
+        const auto status = service_.snapshot().status;
+        auto result = status == ohs::audio::PlaybackStatus::paused ? service_.resume() : service_.pause();
         if (!result.has_value()) {
             wxMessageBox("No se pudo cambiar el estado de reproducción.",
                          wxString(ohs::app_title()), wxOK | wxICON_ERROR);
@@ -230,18 +229,19 @@ private:
 
         switch (view.status) {
         case ohs::audio::PlaybackStatus::playing:
-            status_->SetLabel("Reproduciendo: " + track + "  " + FormatTime(view.position_seconds) + " / "
-                              + FormatTime(view.duration_seconds));
+            status_->SetLabel("Deck " + wxString::FromUTF8(view.deck_id) + " — Reproduciendo: " + track + "  "
+                              + FormatTime(view.position_seconds) + " / " + FormatTime(view.duration_seconds));
             pause_button_->SetLabel("&Pausar");
             break;
         case ohs::audio::PlaybackStatus::paused:
-            status_->SetLabel("En pausa: " + track + "  " + FormatTime(view.position_seconds) + " / "
-                              + FormatTime(view.duration_seconds));
+            status_->SetLabel("Deck " + wxString::FromUTF8(view.deck_id) + " — En pausa: " + track + "  "
+                              + FormatTime(view.position_seconds) + " / " + FormatTime(view.duration_seconds));
             pause_button_->SetLabel("&Reanudar");
             break;
         case ohs::audio::PlaybackStatus::finished:
             if (service_.has_track()) {
-                status_->SetLabel("Reproducción finalizada: " + track);
+                status_->SetLabel("Deck " + wxString::FromUTF8(view.deck_id) + " — Reproducción finalizada: "
+                                  + track);
             }
             pause_button_->SetLabel("&Pausar");
             break;

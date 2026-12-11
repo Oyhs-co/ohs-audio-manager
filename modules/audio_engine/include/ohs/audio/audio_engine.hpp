@@ -27,9 +27,6 @@ enum class AudioError
     device_not_found,
     output_open_failed,
     output_not_open,
-    playback_invalid,
-    playback_start_failed,
-    invalid_transition,
     recovery_failed,
 };
 
@@ -44,6 +41,9 @@ struct AudioDeviceInfo
     std::uint32_t max_sample_rate{0};
 };
 
+// Motor de audio: ciclo de vida, dispositivos y mezcla de decks registrados
+// (VS-02.1). El transporte de cada deck vive en ohs::deck::Deck; el motor solo
+// renderiza las ranuras registradas y gestiona el volumen master.
 class AudioEngine
 {
 public:
@@ -57,10 +57,10 @@ public:
     [[nodiscard]] std::expected<void, AudioError> shutdown();
     [[nodiscard]] bool is_initialized() const noexcept;
 
-    // Solo dispositivos de salida (playback) en este slice.
+    // Solo dispositivos de salida (playback) en este hito.
     [[nodiscard]] std::expected<std::vector<AudioDeviceInfo>, AudioError> list_devices() const;
 
-    // Abre la salida (sin reproducir aún); id vacío = dispositivo predeterminado.
+    // Abre e inicia la salida (silencio hasta que un deck suene); id vacío = predeterminado.
     // Abrir una nueva cierra la anterior de forma segura.
     [[nodiscard]] std::expected<void, AudioError> open_output(const std::string& backend_id = {});
     [[nodiscard]] std::expected<void, AudioError> close_output();
@@ -68,30 +68,22 @@ public:
     // Dispositivo de salida abierto actualmente; vacío si no hay ninguno.
     [[nodiscard]] std::optional<AudioDeviceInfo> active_device() const;
 
-    // Reproduce el audio decodificado (f32 estéreo 48 kHz) hasta el final.
-    // Reinicia desde el principio desde cualquier estado.
-    [[nodiscard]] std::expected<void, AudioError> play(const DecodedAudio& audio);
-
-    // Transporte (VS-01.6): solo válidos desde el hilo de UI, nunca desde el callback.
-    // Transiciones inválidas devuelven invalid_transition (§16.2).
-    [[nodiscard]] std::expected<void, AudioError> pause();
-    [[nodiscard]] std::expected<void, AudioError> resume();
-    [[nodiscard]] std::expected<void, AudioError> stop();
-
     // Recuperación tras pérdida de dispositivo (VS-01.9): intenta el id indicado,
     // luego el último válido y finalmente el predeterminado. Hilo de UI.
     [[nodiscard]] std::expected<void, AudioError> recover_output(const std::string& hint_id = {});
 
-    [[nodiscard]] PlaybackStatus playback_status() const noexcept;
-    [[nodiscard]] bool device_lost() const noexcept;
-    [[nodiscard]] std::uint64_t playback_position_frames() const noexcept;
-    [[nodiscard]] float level_left() const noexcept;
-    [[nodiscard]] float level_right() const noexcept;
+    // Registro de decks (VS-02.1): el callback renderiza hasta kMaxPlaybackSlots.
+    // `state` debe sobrevivir mientras esté registrado (hilo de UI).
+    [[nodiscard]] bool register_deck(PlaybackState& state);
+    void unregister_deck(PlaybackState& state);
 
-    // Volumen [0,1]; valores fuera de rango o NaN se recortan (VS-01.7).
-    // Efecto inmediato en el bloque siguiente; válido en cualquier estado.
+    // Volumen master [0,1]; recorta NaN/fuera de rango. Efecto inmediato.
     void set_volume(float gain) noexcept;
     [[nodiscard]] float volume() const noexcept;
+
+    [[nodiscard]] bool device_lost() const noexcept;
+    [[nodiscard]] float level_left() const noexcept;  // pico de la mezcla master
+    [[nodiscard]] float level_right() const noexcept;
 
 private:
     struct Impl;

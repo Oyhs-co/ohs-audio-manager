@@ -2,185 +2,174 @@
 
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <limits>
+#include <vector>
 
 namespace {
 
 constexpr std::uint32_t kChannels = 2;
 
-std::vector<float> make_samples(size_t frames)
+// Harness: un estado con samples ya activos y reproduciéndose, registrado en un slot.
+struct MixHarness
 {
-    std::vector<float> samples(frames * kChannels);
-    std::ranges::generate(samples, [i = 0]() mutable { return static_cast<float>(i++ % 7) * 0.1F; });
-    return samples;
-}
+    ohs::audio::PlaybackState state;
+    ohs::audio::PlaybackSlot slot;
+
+    explicit MixHarness(std::vector<float> samples)
+    {
+        state.buffers[0] = std::move(samples);
+        state.active_buffer.store(0);
+        state.status.store(ohs::audio::PlaybackStatus::playing);
+        slot.state.store(&state);
+    }
+};
 
 } // namespace
 
-TEST(PlaybackCore, IdleOutputsSilenceWithoutTouchingPosition)
+TEST(PlaybackMix, EmptySlotsOutputSilence)
 {
-    ohs::audio::PlaybackState state;
-    state.samples = make_samples(4);
-    state.status.store(ohs::audio::PlaybackStatus::idle);
+    std::array<ohs::audio::PlaybackSlot, ohs::audio::kMaxPlaybackSlots> slots;
+    std::vector<float> output(3 * kChannels, 1.0F);
 
-    std::vector<float> output(2 * kChannels, 1.0F);
-    ohs::audio::render_playback(state, output.data(), 2, kChannels);
+    const auto peaks = ohs::audio::render_mix(slots, 1.0F, output.data(), 3, kChannels);
 
-    EXPECT_EQ(output, (std::vector<float>(2 * kChannels, 0.0F)));
-    EXPECT_EQ(state.read_frame.load(), 0u);
+    EXPECT_EQ(output, (std::vector<float>(3 * kChannels, 0.0F)));
+    EXPECT_FLOAT_EQ(peaks.left, 0.0F);
+    EXPECT_FLOAT_EQ(peaks.right, 0.0F);
 }
 
-TEST(PlaybackCore, RendersFramesAndAdvancesPosition)
+TEST(PlaybackMix, RendersDeckAndAdvancesPosition)
 {
-    ohs::audio::PlaybackState state;
-    state.reset(make_samples(8).data(), 16);
+    MixHarness harness({0.1F, 0.2F, 0.3F, 0.4F, 0.5F, 0.6F, 0.7F, 0.8F}); // 4 frames
+    std::array<ohs::audio::PlaybackSlot, ohs::audio::kMaxPlaybackSlots> slots;
+    slots[0].state.store(&harness.state);
 
     std::vector<float> output(3 * kChannels);
-    ohs::audio::render_playback(state, output.data(), 3, kChannels);
+    ohs::audio::render_mix(slots, 1.0F, output.data(), 3, kChannels);
 
-    EXPECT_EQ(output[0], state.samples[0]);
-    EXPECT_EQ(output[1], state.samples[1]);
-    EXPECT_EQ(output[4], state.samples[4]);
-    EXPECT_EQ(state.read_frame.load(), 3u);
-    EXPECT_EQ(state.status.load(), ohs::audio::PlaybackStatus::playing);
+    EXPECT_FLOAT_EQ(output[0], 0.1F);
+    EXPECT_FLOAT_EQ(output[5], 0.6F);
+    EXPECT_EQ(harness.state.read_frame.load(), 3u);
+    EXPECT_EQ(harness.state.status.load(), ohs::audio::PlaybackStatus::playing);
 }
 
-TEST(PlaybackCore, PausedOutputsSilenceWithoutAdvancing)
+TEST(PlaybackMix, SumsTwoDecksWithClamp)
 {
-    ohs::audio::PlaybackState state;
-    state.reset(make_samples(8).data(), 16);
-    state.read_frame.store(2);
-    state.status.store(ohs::audio::PlaybackStatus::paused);
-
-    std::vector<float> output(2 * kChannels, 1.0F);
-    ohs::audio::render_playback(state, output.data(), 2, kChannels);
-
-    EXPECT_EQ(output, (std::vector<float>(2 * kChannels, 0.0F)));
-    EXPECT_EQ(state.read_frame.load(), 2u);
-}
-
-TEST(PlaybackCore, VolumeZeroSilencesWhilePlaying)
-{
-    ohs::audio::PlaybackState state;
-    state.reset(make_samples(8).data(), 16);
-    state.gain.store(0.0F);
-
-    std::vector<float> output(2 * kChannels, 1.0F);
-    ohs::audio::render_playback(state, output.data(), 2, kChannels);
-
-    EXPECT_EQ(output, (std::vector<float>(2 * kChannels, 0.0F)));
-    EXPECT_EQ(state.read_frame.load(), 2u); // sigue consumiendo aunque suene mudo
-}
-
-TEST(PlaybackCore, VolumeHalfScalesSamples)
-{
-    ohs::audio::PlaybackState state;
-    state.samples = {0.5F, -0.5F, 0.5F, -0.5F};
-    state.status.store(ohs::audio::PlaybackStatus::playing);
-    state.gain.store(0.5F);
+    MixHarness a(std::vector<float>(4, 0.8F));
+    MixHarness b(std::vector<float>(4, 0.8F));
+    std::array<ohs::audio::PlaybackSlot, ohs::audio::kMaxPlaybackSlots> slots;
+    slots[0].state.store(&a.state);
+    slots[1].state.store(&b.state);
 
     std::vector<float> output(2 * kChannels);
-    ohs::audio::render_playback(state, output.data(), 2, kChannels);
+    ohs::audio::render_mix(slots, 1.0F, output.data(), 2, kChannels);
 
-    EXPECT_FLOAT_EQ(output[0], 0.25F);
-    EXPECT_FLOAT_EQ(output[1], -0.25F);
-}
-
-TEST(PlaybackCore, GainChangeAppliesOnNextRender)
-{
-    ohs::audio::PlaybackState state;
-    state.samples = {1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F}; // 4 frames
-    state.status.store(ohs::audio::PlaybackStatus::playing);
-
-    std::vector<float> output(2 * kChannels);
-    ohs::audio::render_playback(state, output.data(), 2, kChannels);
+    // 0.8 + 0.8 = 1.6 → clamp a 1.0 sin desbordar.
     EXPECT_FLOAT_EQ(output[0], 1.0F);
-
-    state.gain.store(0.25F);
-    ohs::audio::render_playback(state, output.data(), 2, kChannels);
-    EXPECT_FLOAT_EQ(output[0], 0.25F);
+    EXPECT_FLOAT_EQ(output[1], 1.0F);
 }
 
-TEST(PlaybackCore, PublishesPerChannelPeaksWithGain)
+TEST(PlaybackMix, MasterGainAppliesAfterSum)
 {
-    ohs::audio::PlaybackState state;
-    state.samples = {0.5F, -1.0F, 0.25F, 0.0F}; // 2 frames: L/R
-    state.status.store(ohs::audio::PlaybackStatus::playing);
-    state.gain.store(0.5F);
+    MixHarness a(std::vector<float>(4, 0.8F));
+    MixHarness b(std::vector<float>(4, 0.8F));
+    std::array<ohs::audio::PlaybackSlot, ohs::audio::kMaxPlaybackSlots> slots;
+    slots[0].state.store(&a.state);
+    slots[1].state.store(&b.state);
 
     std::vector<float> output(2 * kChannels);
-    ohs::audio::render_playback(state, output.data(), 2, kChannels);
+    ohs::audio::render_mix(slots, 0.5F, output.data(), 2, kChannels);
 
-    EXPECT_FLOAT_EQ(state.level_left.load(), 0.25F);  // pico de |0.5, 0.25| × 0.5
-    EXPECT_FLOAT_EQ(state.level_right.load(), 0.5F);  // pico de |−1.0, 0.0| × 0.5
+    EXPECT_FLOAT_EQ(output[0], 0.8F); // (0.8+0.8) × 0.5
 }
 
-TEST(PlaybackCore, LevelsZeroWhenNotPlaying)
+TEST(PlaybackMix, FinishedDeckMarksStatusAndPadsSilence)
 {
-    ohs::audio::PlaybackState state;
-    state.samples = {1.0F, 1.0F, 1.0F, 1.0F};
-    state.level_left.store(0.9F);
-    state.level_right.store(0.9F);
-    state.status.store(ohs::audio::PlaybackStatus::paused);
+    MixHarness harness({0.5F, 0.5F, 0.5F, 0.5F}); // 2 frames
+    std::array<ohs::audio::PlaybackSlot, ohs::audio::kMaxPlaybackSlots> slots;
+    slots[0].state.store(&harness.state);
+
+    std::vector<float> output(6 * kChannels);
+    ohs::audio::render_mix(slots, 1.0F, output.data(), 6, kChannels);
+
+    // 2 frames de datos (muestras 0-3) y el resto silencio.
+    EXPECT_FLOAT_EQ(output[0], 0.5F);
+    EXPECT_FLOAT_EQ(output[3], 0.5F);
+    EXPECT_FLOAT_EQ(output[4], 0.0F);
+    EXPECT_EQ(harness.state.status.load(), ohs::audio::PlaybackStatus::finished);
+    EXPECT_EQ(harness.state.read_frame.load(), 2u);
+}
+
+TEST(PlaybackMix, PausedDeckContributesNothing)
+{
+    MixHarness harness(std::vector<float>(8, 0.5F));
+    harness.state.status.store(ohs::audio::PlaybackStatus::paused);
+    harness.state.read_frame.store(2);
+    std::array<ohs::audio::PlaybackSlot, ohs::audio::kMaxPlaybackSlots> slots;
+    slots[0].state.store(&harness.state);
+
+    std::vector<float> output(2 * kChannels, 1.0F);
+    ohs::audio::render_mix(slots, 1.0F, output.data(), 2, kChannels);
+
+    EXPECT_EQ(output, (std::vector<float>(2 * kChannels, 0.0F)));
+    EXPECT_EQ(harness.state.read_frame.load(), 2u); // no avanza
+}
+
+TEST(PlaybackMix, PrepareSwapsTrackForNextBlock)
+{
+    MixHarness harness(std::vector<float>(8, 0.25F));
+    std::array<ohs::audio::PlaybackSlot, ohs::audio::kMaxPlaybackSlots> slots;
+    slots[0].state.store(&harness.state);
 
     std::vector<float> output(2 * kChannels);
-    ohs::audio::render_playback(state, output.data(), 2, kChannels);
+    ohs::audio::render_mix(slots, 1.0F, output.data(), 2, kChannels);
+    ASSERT_FLOAT_EQ(output[0], 0.25F);
 
-    EXPECT_FLOAT_EQ(state.level_left.load(), 0.0F);
-    EXPECT_FLOAT_EQ(state.level_right.load(), 0.0F);
+    // El deck prepara otro track (como al cargar/reproducir): flip de buffer.
+    const std::vector<float> new_track(8, 0.75F);
+    harness.state.prepare(new_track.data(), new_track.size());
+    harness.state.status.store(ohs::audio::PlaybackStatus::playing);
+
+    ohs::audio::render_mix(slots, 1.0F, output.data(), 2, kChannels);
+    EXPECT_FLOAT_EQ(output[0], 0.75F);
+    EXPECT_EQ(harness.state.read_frame.load(), 2u);
 }
 
-TEST(PlaybackCore, StoppedWhilePlayingMarksDeviceLost)
+TEST(PlaybackMix, StoppedWithPlayingDeckMarksDeviceLost)
 {
-    ohs::audio::PlaybackState state;
-    state.status.store(ohs::audio::PlaybackStatus::playing);
+    MixHarness harness(std::vector<float>(4, 0.5F));
+    std::array<ohs::audio::PlaybackSlot, ohs::audio::kMaxPlaybackSlots> slots;
+    slots[0].state.store(&harness.state);
     std::atomic<bool> lost{false};
 
-    ohs::audio::process_device_notification(state, lost, ohs::audio::DeviceEventType::stopped);
+    ohs::audio::process_device_notification(slots, lost, ohs::audio::DeviceEventType::stopped);
     EXPECT_TRUE(lost.load());
 }
 
-TEST(PlaybackCore, StoppedWhilePausedIsNotDeviceLoss)
+TEST(PlaybackMix, StoppedWithPausedDeckIsNotLoss)
 {
-    ohs::audio::PlaybackState state;
-    state.status.store(ohs::audio::PlaybackStatus::paused);
+    MixHarness harness(std::vector<float>(4, 0.5F));
+    harness.state.status.store(ohs::audio::PlaybackStatus::paused);
+    std::array<ohs::audio::PlaybackSlot, ohs::audio::kMaxPlaybackSlots> slots;
+    slots[0].state.store(&harness.state);
     std::atomic<bool> lost{false};
 
-    ohs::audio::process_device_notification(state, lost, ohs::audio::DeviceEventType::stopped);
-    EXPECT_FALSE(lost.load());
-
-    ohs::audio::process_device_notification(state, lost, ohs::audio::DeviceEventType::rerouted);
+    ohs::audio::process_device_notification(slots, lost, ohs::audio::DeviceEventType::stopped);
     EXPECT_FALSE(lost.load());
 }
 
-TEST(PlaybackCore, EndOfFileMarksFinishedAndPadsSilence)
+TEST(PlaybackMix, MasterClampsNaNToSilence)
 {
-    ohs::audio::PlaybackState state;
-    state.reset(make_samples(4).data(), 8);
+    MixHarness harness(std::vector<float>(4, 0.5F));
+    std::array<ohs::audio::PlaybackSlot, ohs::audio::kMaxPlaybackSlots> slots;
+    slots[0].state.store(&harness.state);
 
-    std::vector<float> output(6 * kChannels, 1.0F);
-    ohs::audio::render_playback(state, output.data(), 6, kChannels);
+    std::vector<float> output(2 * kChannels);
+    const auto peaks = ohs::audio::render_mix(
+        slots, ohs::audio::clamp_gain(std::numeric_limits<float>::quiet_NaN()), output.data(), 2, kChannels);
 
-    // Los 4 frames con datos y el resto silencio.
-    EXPECT_EQ(output[0], state.samples[0]);
-    EXPECT_EQ(output[7], state.samples[7]);
-    EXPECT_EQ(output[8], 0.0F);
-    EXPECT_EQ(output[11], 0.0F);
-    EXPECT_EQ(state.status.load(), ohs::audio::PlaybackStatus::finished);
-    EXPECT_EQ(state.read_frame.load(), 4u);
-}
-
-TEST(PlaybackCore, FinishedStaysSilentOnNextCall)
-{
-    ohs::audio::PlaybackState state;
-    state.reset(make_samples(2).data(), 4);
-    std::vector<float> output(2 * kChannels, 1.0F);
-    ohs::audio::render_playback(state, output.data(), 2, kChannels);
-    // Buffer exacto: el bloque actual entrega datos; finished llega en el siguiente poll.
-    ASSERT_EQ(state.status.load(), ohs::audio::PlaybackStatus::playing);
-    ASSERT_EQ(state.read_frame.load(), 2u);
-
-    ohs::audio::render_playback(state, output.data(), 2, kChannels);
     EXPECT_EQ(output, (std::vector<float>(2 * kChannels, 0.0F)));
-    EXPECT_EQ(state.status.load(), ohs::audio::PlaybackStatus::finished);
+    EXPECT_FLOAT_EQ(peaks.left, 0.0F);
 }
