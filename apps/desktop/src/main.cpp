@@ -128,6 +128,38 @@ public:
         meter_row->Add(level_right_gauge_, 1, wxALIGN_CENTRE_VERTICAL);
         sizer->Add(meter_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
+        // Playlists (VS-03.3): CRUD persistente + contenido ordenado.
+        auto* playlists_row = new wxBoxSizer(wxHORIZONTAL);
+        playlists_row->Add(new wxStaticText(panel, wxID_ANY, "Playlists:"), 0,
+                           wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
+        playlist_list_ = new wxListBox(panel, wxID_ANY);
+        playlist_list_->Bind(wxEVT_LISTBOX, [this](auto&) { OnPlaylistSelected(); });
+        playlists_row->Add(playlist_list_, 1, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 12);
+        playlist_contents_ = new wxListBox(panel, wxID_ANY);
+        playlists_row->Add(playlist_contents_, 1, wxALIGN_CENTRE_VERTICAL);
+        sizer->Add(playlists_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+
+        auto* playlist_buttons = new wxBoxSizer(wxHORIZONTAL);
+        auto* new_playlist_button = new wxButton(panel, wxID_ANY, "Nueva &lista...");
+        auto* delete_playlist_button = new wxButton(panel, wxID_ANY, "&Eliminar lista");
+        auto* add_track_button = new wxButton(panel, wxID_ANY, "&Añadir pista");
+        auto* remove_track_button = new wxButton(panel, wxID_ANY, "&Quitar pista");
+        auto* up_button = new wxButton(panel, wxID_ANY, "Su&bir");
+        auto* down_button = new wxButton(panel, wxID_ANY, "&Bajar");
+        new_playlist_button->Bind(wxEVT_BUTTON, [this](auto&) { OnNewPlaylist(); });
+        delete_playlist_button->Bind(wxEVT_BUTTON, [this](auto&) { OnDeletePlaylist(); });
+        add_track_button->Bind(wxEVT_BUTTON, [this](auto&) { OnAddTrackToPlaylist(); });
+        remove_track_button->Bind(wxEVT_BUTTON, [this](auto&) { OnRemoveTrackFromPlaylist(); });
+        up_button->Bind(wxEVT_BUTTON, [this](auto&) { OnMovePlaylistTrack(-1); });
+        down_button->Bind(wxEVT_BUTTON, [this](auto&) { OnMovePlaylistTrack(1); });
+        playlist_buttons->Add(new_playlist_button, 0, wxRIGHT, 8);
+        playlist_buttons->Add(delete_playlist_button, 0, wxRIGHT, 8);
+        playlist_buttons->Add(add_track_button, 0, wxRIGHT, 8);
+        playlist_buttons->Add(remove_track_button, 0, wxRIGHT, 8);
+        playlist_buttons->Add(up_button, 0, wxRIGHT, 8);
+        playlist_buttons->Add(down_button, 0);
+        sizer->Add(playlist_buttons, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+
         // Selector de deck (VS-02.2): los controles de transporte actúan sobre el elegido.
         const wxString deck_choices[] = {"A", "B"};
         deck_selector_ = new wxRadioBox(panel, wxID_ANY, "Deck", wxDefaultPosition, wxDefaultSize,
@@ -152,6 +184,7 @@ public:
 
         RefreshDevices();
         RefreshLibrary("");
+        RefreshPlaylists();
         UpdateDeviceStatus(selection_fell_back);
 
         // Telemetría: sondeo de atómicos cada 50 ms (VS-01.8).
@@ -373,6 +406,7 @@ private:
     void RefreshLibrary(const std::string& query)
     {
         library_list_->Clear();
+        library_tracks_.clear();
         auto tracks = library_.search(query);
         if (!tracks.has_value()) {
             return;
@@ -381,7 +415,144 @@ private:
             const int total = static_cast<int>(track.duration_seconds + 0.5);
             library_list_->Append(wxString::Format("%s — %02d:%02d",
                                                    wxString::FromUTF8(track.title), total / 60, total % 60));
+            library_tracks_.push_back(track);
         }
+    }
+
+    // VS-03.3: playlists — CRUD y contenido.
+    void RefreshPlaylists()
+    {
+        playlist_list_->Clear();
+        playlists_.clear();
+        auto playlists = library_.list_playlists();
+        if (!playlists.has_value()) {
+            return;
+        }
+        for (const auto& playlist : *playlists) {
+            playlist_list_->Append(wxString::Format("%s (%d)",
+                                                    wxString::FromUTF8(playlist.name),
+                                                    playlist.track_count));
+            playlists_.push_back(playlist);
+        }
+        OnPlaylistSelected();
+    }
+
+    void OnPlaylistSelected()
+    {
+        playlist_contents_->Clear();
+        playlist_tracks_.clear();
+        const auto playlist = SelectedPlaylist();
+        if (!playlist.has_value()) {
+            return;
+        }
+        auto tracks = library_.playlist_tracks(*playlist);
+        if (!tracks.has_value()) {
+            return;
+        }
+        for (const auto& track : *tracks) {
+            playlist_contents_->Append(wxString::FromUTF8(track.title));
+            playlist_tracks_.push_back(track);
+        }
+    }
+
+    [[nodiscard]] std::optional<std::int64_t> SelectedPlaylist() const
+    {
+        const int index = playlist_list_ != nullptr ? playlist_list_->GetSelection() : wxNOT_FOUND;
+        if (index == wxNOT_FOUND || index >= static_cast<int>(playlists_.size())) {
+            return std::nullopt;
+        }
+        return playlists_[static_cast<size_t>(index)].id;
+    }
+
+    void OnNewPlaylist()
+    {
+        wxTextEntryDialog dialog(this, "Nombre de la playlist:", "Nueva playlist");
+        if (dialog.ShowModal() != wxID_OK || dialog.GetValue().empty()) {
+            return;
+        }
+        if (auto result = library_.create_playlist(dialog.GetValue().ToStdString()); !result.has_value()) {
+            wxMessageBox("Ya existe una playlist con ese nombre.",
+                         wxString(ohs::app_title()), wxOK | wxICON_ERROR);
+            return;
+        }
+        RefreshPlaylists();
+    }
+
+    void OnDeletePlaylist()
+    {
+        const auto playlist = SelectedPlaylist();
+        if (!playlist.has_value()) {
+            return;
+        }
+        if (wxMessageBox("¿Eliminar la playlist seleccionada?", wxString(ohs::app_title()),
+                         wxYES_NO | wxICON_QUESTION)
+            != wxYES) {
+            return;
+        }
+        if (auto result = library_.delete_playlist(*playlist); !result.has_value()) {
+            wxMessageBox("No se pudo eliminar la playlist.",
+                         wxString(ohs::app_title()), wxOK | wxICON_ERROR);
+        }
+        RefreshPlaylists();
+    }
+
+    void OnAddTrackToPlaylist()
+    {
+        const auto playlist = SelectedPlaylist();
+        const int library_index = library_list_->GetSelection();
+        if (!playlist.has_value() || library_index == wxNOT_FOUND
+            || library_index >= static_cast<int>(library_tracks_.size())) {
+            wxMessageBox("Selecciona una playlist y una pista de la biblioteca.",
+                         wxString(ohs::app_title()), wxOK | wxICON_INFORMATION);
+            return;
+        }
+        if (auto result = library_.add_track_to_playlist(*playlist,
+                                                         library_tracks_[static_cast<size_t>(library_index)].id);
+            !result.has_value()) {
+            wxMessageBox("No se pudo añadir la pista (¿ya está en la playlist?).",
+                         wxString(ohs::app_title()), wxOK | wxICON_ERROR);
+            return;
+        }
+        OnPlaylistSelected();
+        RefreshPlaylists();
+    }
+
+    void OnRemoveTrackFromPlaylist()
+    {
+        const auto playlist = SelectedPlaylist();
+        const int index = playlist_contents_->GetSelection();
+        if (!playlist.has_value() || index == wxNOT_FOUND
+            || index >= static_cast<int>(playlist_tracks_.size())) {
+            return;
+        }
+        if (auto result = library_.remove_track_from_playlist(
+                *playlist, playlist_tracks_[static_cast<size_t>(index)].id);
+            !result.has_value()) {
+            wxMessageBox("No se pudo quitar la pista.",
+                         wxString(ohs::app_title()), wxOK | wxICON_ERROR);
+            return;
+        }
+        OnPlaylistSelected();
+        RefreshPlaylists();
+    }
+
+    void OnMovePlaylistTrack(int delta)
+    {
+        const auto playlist = SelectedPlaylist();
+        const int index = playlist_contents_->GetSelection();
+        if (!playlist.has_value() || index == wxNOT_FOUND
+            || index >= static_cast<int>(playlist_tracks_.size())) {
+            return;
+        }
+        if (auto result = library_.move_track(*playlist,
+                                              playlist_tracks_[static_cast<size_t>(index)].id, delta);
+            !result.has_value()) {
+            wxMessageBox("No se pudo mover la pista.",
+                         wxString(ohs::app_title()), wxOK | wxICON_ERROR);
+            return;
+        }
+        OnPlaylistSelected();
+        playlist_contents_->SetSelection(index + delta);
     }
 
     void OnLimiterChanged()
@@ -498,6 +669,11 @@ private:
     wxListBox* device_list_ = nullptr;
     wxListBox* library_list_ = nullptr;
     wxTextCtrl* search_box_ = nullptr;
+    wxListBox* playlist_list_ = nullptr;
+    wxListBox* playlist_contents_ = nullptr;
+    std::vector<ohs::library::LibraryTrack> library_tracks_;
+    std::vector<ohs::library::LibraryTrack> playlist_tracks_;
+    std::vector<ohs::library::Playlist> playlists_;
     wxButton* play_button_ = nullptr;
     wxButton* pause_button_ = nullptr;
     wxButton* stop_button_ = nullptr;

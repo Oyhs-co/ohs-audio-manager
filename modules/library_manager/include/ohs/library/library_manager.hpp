@@ -16,6 +16,9 @@ enum class LibraryError
 {
     cannot_open,
     query_failed,
+    duplicate_name,
+    duplicate_track,
+    not_found,
 };
 
 // Pista de la biblioteca (VS-03.1): metadatos iniciales; los archivos siguen en
@@ -31,9 +34,17 @@ struct LibraryTrack
     std::string added_at; // ISO-8601 UTC
 };
 
-// Biblioteca persistente en SQLite (VS-03.1). Abre/crea la BD con migraciones
-// (schema_version). No es thread-safe para uso concurrente del mismo hilo de
-// trabajo: import en worker, list en UI, nunca solapados (§10).
+// Playlist (VS-03.3): nombre único y pistas ordenadas (sin duplicar pista).
+struct Playlist
+{
+    std::int64_t id{0};
+    std::string name;
+    int track_count{0};
+};
+
+// Biblioteca persistente en SQLite (VS-03.1/03.3). Abre/crea la BD con
+// migraciones encadenadas (schema_version). No es thread-safe para uso
+// concurrente: import en worker, listas en UI, nunca solapados (§10).
 class LibraryManager
 {
 public:
@@ -55,6 +66,24 @@ public:
     // Los comodines LIKE del usuario (% _) se escapan. Consulta vacía = todo.
     [[nodiscard]] std::expected<std::vector<LibraryTrack>, LibraryError>
     search(const std::string& query) const;
+
+    // Playlists (VS-03.3): CRUD + orden de pistas.
+    [[nodiscard]] std::expected<std::int64_t, LibraryError> create_playlist(const std::string& name);
+    [[nodiscard]] std::expected<void, LibraryError> rename_playlist(std::int64_t playlist_id,
+                                                                    const std::string& new_name);
+    [[nodiscard]] std::expected<void, LibraryError> delete_playlist(std::int64_t playlist_id);
+    [[nodiscard]] std::expected<std::vector<Playlist>, LibraryError> list_playlists() const;
+
+    // Añade la pista al final; la misma pista no puede repetirse en la playlist.
+    [[nodiscard]] std::expected<void, LibraryError>
+    add_track_to_playlist(std::int64_t playlist_id, std::int64_t track_id);
+    [[nodiscard]] std::expected<void, LibraryError>
+    remove_track_from_playlist(std::int64_t playlist_id, std::int64_t track_id);
+    // Mueve la pista `delta` posiciones (±1); fuera de rango es no-op.
+    [[nodiscard]] std::expected<void, LibraryError>
+    move_track(std::int64_t playlist_id, std::int64_t track_id, int delta);
+    [[nodiscard]] std::expected<std::vector<LibraryTrack>, LibraryError>
+    playlist_tracks(std::int64_t playlist_id) const;
 
 private:
     [[nodiscard]] std::expected<int, LibraryError> schema_version() const;
