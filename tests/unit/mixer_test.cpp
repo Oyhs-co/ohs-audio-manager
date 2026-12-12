@@ -13,12 +13,12 @@ namespace {
 constexpr std::uint32_t kChannels = 2;
 
 // Estado con samples activos y reproduciéndose (heap: PlaybackState no es copiable).
+// VS-06.1: los buffers son internos del contrato de concurrencia; se cargan vía
+// begin_playback (publica el slot y activa el status) en vez de escribirlos a mano.
 std::unique_ptr<ohs::audio::PlaybackState> make_playing_state(std::vector<float> samples)
 {
     auto state = std::make_unique<ohs::audio::PlaybackState>();
-    state->buffers[0] = std::move(samples);
-    state->active_buffer.store(0);
-    state->status.store(ohs::audio::PlaybackStatus::playing);
+    state->begin_playback(samples.data(), samples.size());
     return state;
 }
 

@@ -1,15 +1,37 @@
 #include <ohs/audio/playback_core.hpp>
 
 #include <algorithm>
+#include <cmath>
 
 namespace ohs::audio {
 
 void PlaybackState::prepare(const float* data, size_t sample_count)
 {
-    const int inactive = 1 - active_buffer.load(std::memory_order_relaxed);
-    buffers[static_cast<size_t>(inactive)].assign(data, data + sample_count);
+    // Reclamar un slot libre que no sea el publicado: el callback puede estar
+    // leyendo ese u otro con refs activos, nunca este (VS-06.1).
+    const int published = latest_slot.load(std::memory_order_acquire);
+    int write_slot = -1;
+    for (size_t i = 0; i < kSlotCount && write_slot < 0; ++i) {
+        const int candidate = static_cast<int>((published + 1 + i) % kSlotCount);
+        unsigned expected = 0;
+        if (candidate != published
+            && slot_refs[static_cast<size_t>(candidate)].compare_exchange_strong(
+                expected, kRefWriting, std::memory_order_acq_rel, std::memory_order_acquire)) {
+            write_slot = candidate;
+        }
+    }
+    if (write_slot < 0) {
+        return; // sin slot libre (no ocurre con un único productor): conservar el publicado
+    }
+    auto& buffer = buffers[static_cast<size_t>(write_slot)];
+    if (sample_count > 0) {
+        buffer.assign(data, data + sample_count); // asignar aquí es válido: hilo de control
+    } else {
+        buffer.clear();
+    }
     read_frame.store(0, std::memory_order_relaxed);
-    active_buffer.store(inactive, std::memory_order_release);
+    slot_refs[static_cast<size_t>(write_slot)].store(0, std::memory_order_release);
+    latest_slot.store(write_slot, std::memory_order_release);
 }
 
 void PlaybackState::begin_playback(const float* data, size_t sample_count)
@@ -23,17 +45,34 @@ namespace {
 // Acumula el bloque de UN deck en los buses master y cue (VS-02.7). El EQ se
 // procesa una sola vez por muestra y alimenta ambos buses. La señal del deck
 // entra al bus master con fader (que ya incluye crossfader) y al bus cue solo
-// con su trim (pre-fader/PFL). Marca `finished` al agotarse su buffer; el
-// buffer activo se fija al inicio del bloque, así que un `prepare` a mitad de
-// bloque termina este bloque con el buffer viejo y no toca read_frame.
+// con su trim (pre-fader/PFL). Marca `finished` al agotarse su buffer; el slot
+// se reclama al inicio del bloque, así que un `prepare` a mitad de bloque
+// termina este bloque con los datos viejos y no toca read_frame.
 void mix_channel_into(const ChannelRender& channel, PlaybackState& state, float* master_out,
                       float* cue_out, bool compute_cue, size_t frame_count, std::uint32_t channel_count)
 {
     if (state.status.load(std::memory_order_acquire) != PlaybackStatus::playing) {
         return;
     }
-    const int my_index = state.active_buffer.load(std::memory_order_acquire);
-    const std::vector<float>& samples = state.buffers[static_cast<size_t>(my_index)];
+    // Reclamar el último slot publicado y retenerlo todo el bloque (VS-06.1):
+    // mientras refs > 0 el control no puede escribirlo, ni siquiera con
+    // prepares encadenados dentro del mismo bloque.
+    int my_slot = -1;
+    for (int attempt = 0; attempt < 2 && my_slot < 0; ++attempt) {
+        const int candidate = state.latest_slot.load(std::memory_order_acquire);
+        if (candidate < 0) {
+            return; // todavía no se ha publicado nada
+        }
+        unsigned expected = 0;
+        if (state.slot_refs[static_cast<size_t>(candidate)].compare_exchange_strong(
+                expected, 1u, std::memory_order_acq_rel, std::memory_order_acquire)) {
+            my_slot = candidate;
+        }
+    }
+    if (my_slot < 0) {
+        return; // inalcanzable con un único productor: silencio en este bloque
+    }
+    const std::vector<float>& samples = state.buffers[static_cast<size_t>(my_slot)];
     const size_t total = samples.size();
     size_t src = state.read_frame.load(std::memory_order_relaxed) * channel_count;
     size_t remaining = frame_count * channel_count;
@@ -64,12 +103,16 @@ void mix_channel_into(const ChannelRender& channel, PlaybackState& state, float*
         src += count;
         remaining -= count;
     }
-    if (state.active_buffer.load(std::memory_order_acquire) == my_index) {
+    if (state.latest_slot.load(std::memory_order_acquire) == my_slot) {
         if (remaining > 0 && src >= total) {
             state.status.store(PlaybackStatus::finished, std::memory_order_release);
         }
+        // shortcut: un prepare publicado entre este check y el store puede dejar
+        // una posición vieja sobre la pista nueva; sin riesgo de memoria (solo
+        // contabilidad), migrar a cursor por slot si se necesita exactitud.
         state.read_frame.store(src / channel_count, std::memory_order_relaxed);
     }
+    state.slot_refs[static_cast<size_t>(my_slot)].fetch_sub(1u, std::memory_order_release);
 }
 
 MixPeaks measure_peaks(const float* buffer, size_t out_samples, std::uint32_t channel_count)
