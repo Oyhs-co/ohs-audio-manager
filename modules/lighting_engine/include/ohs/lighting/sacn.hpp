@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -47,7 +48,9 @@ private:
     std::array<std::uint8_t, 16> cid_;
     std::string source_name_;
     UdpSocket socket_;
-    std::uint8_t sequence_{0};
+    // Atómico (VS-06.4): UI y secuencias pueden enviar a la vez. El wrap natural
+    // de uint8 (255 → 0) es el comportamiento correcto del campo E1.31.
+    std::atomic<std::uint8_t> sequence_{0};
 };
 
 } // namespace ohs::lighting

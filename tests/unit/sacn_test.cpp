@@ -133,6 +133,23 @@ TEST(SacnSender, SequenceIncrementsBetweenPackets)
     EXPECT_EQ(second, 2);
 }
 
+// 256 envíos: la secuencia crece 1..255 y da la vuelta a 0 (wrap natural del
+// campo E1.31 de 1 byte, VS-06.4).
+TEST(SacnSender, SequenceWrapsAfter255Sends)
+{
+    SacnSender sender("127.0.0.1", 5555, test_cid(), "OHS");
+
+    for (int i = 1; i <= 255; ++i) {
+        static_cast<void>(sender.send_universe(1, test_pattern()));
+        ASSERT_EQ(sender.last_sequence(), static_cast<std::uint8_t>(i));
+    }
+
+    static_cast<void>(sender.send_universe(1, test_pattern()));
+    EXPECT_EQ(sender.last_sequence(), 0);
+    static_cast<void>(sender.send_universe(1, test_pattern()));
+    EXPECT_EQ(sender.last_sequence(), 1);
+}
+
 // Loopback UDP sin hardware: un socket receptor efímero y un SacnSender hacia 127.0.0.1.
 TEST(SacnLoopback, SenderReachesLocalReceiver)
 {

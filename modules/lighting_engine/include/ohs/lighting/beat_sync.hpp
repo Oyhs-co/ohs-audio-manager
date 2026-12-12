@@ -26,8 +26,8 @@ public:
     BeatSync(const BeatSync&) = delete;
     BeatSync& operator=(const BeatSync&) = delete;
 
-    // bpm < 30 (incluido 0) detiene/previene el análisis; la reanudación tiene
-    // una latencia de ~2 ventanas de sondeo.
+    // bpm no finito o < 30 (incluido 0) detiene/previene el análisis; la
+    // reanudación tiene una latencia de ~2 ventanas de sondeo.
     void set_bpm(double bpm) noexcept;
     [[nodiscard]] double bpm() const noexcept;
     [[nodiscard]] std::uint64_t beats_fired() const noexcept;
@@ -41,7 +41,7 @@ private:
     std::atomic<double> bpm_{0.0};
     std::atomic<std::uint64_t> beats_fired_{0};
     std::atomic<bool> stop_{false};
-    std::jthread thread_; // creado en set_bpm la primera vez que bpm >= 30
+    std::jthread thread_; // creado en set_bpm la primera vez que bpm es finito y >= 30
 };
 
 } // namespace ohs::lighting

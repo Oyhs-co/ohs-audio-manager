@@ -104,15 +104,18 @@ SacnSender::SacnSender(std::string host, std::uint16_t port, std::array<std::uin
 bool SacnSender::send_universe(std::uint16_t universe,
                                const std::array<std::uint8_t, kDmxChannels>& dmx)
 {
-    ++sequence_; // avanza aunque el envío falle: E1.31 exige secuencia estrictamente creciente
-    const auto packet = build_data_packet(universe, sequence_, dmx, cid_, source_name_);
+    // fetch_add y no ++: el contador se comparte entre hilos. Avanza aunque el
+    // envío falle: E1.31 exige secuencia estrictamente creciente.
+    const auto sequence =
+        static_cast<std::uint8_t>(sequence_.fetch_add(1, std::memory_order_relaxed) + 1);
+    const auto packet = build_data_packet(universe, sequence, dmx, cid_, source_name_);
     const auto sent = socket_.send_to(host_, port_, packet.data(), packet.size());
     return sent.has_value() && *sent == packet.size();
 }
 
 std::uint8_t SacnSender::last_sequence() const noexcept
 {
-    return sequence_;
+    return sequence_.load(std::memory_order_relaxed);
 }
 
 } // namespace ohs::lighting

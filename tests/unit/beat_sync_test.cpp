@@ -5,6 +5,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <limits>
+#include <stdexcept>
 #include <thread>
 
 using ohs::lighting::BeatSync;
@@ -84,4 +86,62 @@ TEST(BeatSync, IgnoresBpmBelowMinimum)
     advance_to(position, 2.1);
     EXPECT_EQ(sync.beats_fired(), 0u);
     EXPECT_DOUBLE_EQ(sync.bpm(), 29.0);
+}
+
+// BPM no finitos y 0/1000: ni UB ni crash; el contador queda estable (VS-06.4).
+TEST(BeatSync, NonFiniteAndExtremeBpmAreRejected)
+{
+    double position = 0.0;
+    bool playing = true;
+    std::atomic<std::uint64_t> fired{0};
+
+    BeatSync sync([&] { return position; },
+                  [&] { return playing; },
+                  [&](std::uint64_t) { fired.fetch_add(1, std::memory_order_relaxed); });
+
+    const auto nan = std::numeric_limits<double>::quiet_NaN();
+    const auto inf = std::numeric_limits<double>::infinity();
+    for (const double invalid : {nan, inf, -inf, 0.0}) {
+        sync.set_bpm(invalid);
+        advance_to(position, position + 0.6);
+        EXPECT_EQ(sync.beats_fired(), 0u);
+        EXPECT_EQ(fired.load(), 0u);
+    }
+
+    // BPM válido con salto de posición enorme: resincroniza sin ráfaga ni UB.
+    sync.set_bpm(1000.0);
+    advance_to(position, 1.0e6);
+    EXPECT_EQ(sync.beats_fired(), 0u);
+    EXPECT_EQ(fired.load(), 0u);
+    EXPECT_DOUBLE_EQ(sync.bpm(), 1000.0);
+}
+
+// Un callback que lanza no mata el hilo: el beat se cuenta y los siguientes
+// siguen disparando (VS-06.4).
+TEST(BeatSync, ThrowingCallbackDoesNotKillThread)
+{
+    double position = 0.0;
+    bool playing = true;
+    std::atomic<std::uint64_t> fired{0};
+    std::atomic<bool> throw_next{true};
+
+    BeatSync sync([&] { return position; },
+                  [&] { return playing; },
+                  [&](std::uint64_t) {
+                      fired.fetch_add(1, std::memory_order_relaxed);
+                      if (throw_next.exchange(false)) {
+                          throw std::runtime_error{"callback roto"};
+                      }
+                  });
+    sync.set_bpm(120.0); // periodo 0.5 s
+
+    // Latencia de arranque (~2 ventanas), igual que en FiresPerBeatBoundary.
+    advance_to(position, 0.25);  // sin frontera
+    advance_to(position, 0.51); // beat 1: el callback lanza, el hilo sobrevive
+    EXPECT_EQ(sync.beats_fired(), 1u);
+    EXPECT_EQ(fired.load(), 1u);
+
+    advance_to(position, 1.01); // beat 2: sigue disparando tras la excepción
+    EXPECT_EQ(sync.beats_fired(), 2u);
+    EXPECT_EQ(fired.load(), 2u);
 }

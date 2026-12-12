@@ -29,26 +29,40 @@ SequencePlayer::~SequencePlayer()
 
 bool SequencePlayer::start(const std::vector<SequenceStep>& steps, int repetitions)
 {
-    if (running_.load() || steps.empty() || repetitions < 0) {
+    if (steps.empty() || repetitions < 0) {
+        return false;
+    }
+    // CAS y no load+store: con dos start() concurrentes solo uno reclama el
+    // arranque (VS-06.4); el perdedor no toca nada.
+    bool expected = false;
+    if (!running_.compare_exchange_strong(expected, true)) {
         return false;
     }
 
     // Validar antes de arrancar: todas las escenas deben existir.
     const auto scenes = repository_.list_scenes();
     if (!scenes) {
+        running_ = false;
         return false;
     }
     for (const auto& step : steps) {
         if (std::ranges::find(*scenes, step.scene_id, &Scene::id) == scenes->end()) {
+            running_ = false;
             return false;
         }
     }
 
     stop_requested_ = false;
-    running_ = true;
     try {
-        thread_ = std::jthread(
-            [this, steps, repetitions] mutable { run(std::move(steps), repetitions); });
+        thread_ = std::jthread([this, steps, repetitions] mutable {
+            // Frontera de hilo jthread: una excepción que escape sería
+            // std::terminate (p. ej. bad_alloc en list_scenes).
+            try {
+                run(std::move(steps), repetitions);
+            } catch (...) {
+                running_ = false;
+            }
+        });
     } catch (...) { // sin recursos para el hilo: no se propaga fuera de la frontera
         running_ = false;
         return false;

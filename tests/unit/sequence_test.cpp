@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -143,6 +144,36 @@ TEST(SequencePlayer, StartRejectsWhileRunning)
 
     ASSERT_TRUE(player.start({SequenceStep{h.scene_id, 100}}, 0));
     EXPECT_FALSE(player.start({SequenceStep{h.scene_id, 100}}, 0));
+    EXPECT_TRUE(player.running());
+    player.stop();
+    EXPECT_FALSE(player.running());
+}
+
+// Varios start() concurrentes: exactamente uno arranca, el resto se rechaza
+// (el CAS sobre running_ cierra la ventana de doble arranque, VS-06.4).
+TEST(SequencePlayer, ConcurrentStartOnlyOneWins)
+{
+    DbHarness h;
+    ASSERT_NE(h.scene_id, 0);
+
+    UdpSocket receiver;
+    ASSERT_TRUE(receiver.bind(0));
+    SacnSender sender("127.0.0.1", receiver.bound_port(), test_cid(), "OHS Seq Test");
+    SequencePlayer player(*h.repository, sender);
+
+    std::atomic<int> started{0};
+    std::vector<std::jthread> starters;
+    starters.reserve(8);
+    for (int i = 0; i < 8; ++i) {
+        starters.emplace_back([&] {
+            if (player.start({SequenceStep{h.scene_id, 50}}, 0)) {
+                started.fetch_add(1, std::memory_order_relaxed);
+            }
+        });
+    }
+    starters.clear(); // join de todos los candidatos
+
+    EXPECT_EQ(started.load(), 1);
     EXPECT_TRUE(player.running());
     player.stop();
     EXPECT_FALSE(player.running());

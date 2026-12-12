@@ -1,6 +1,7 @@
 #include <ohs/lighting/beat_sync.hpp>
 
 #include <chrono>
+#include <cmath>
 
 namespace ohs::lighting {
 namespace {
@@ -31,7 +32,8 @@ BeatSync::~BeatSync()
 void BeatSync::set_bpm(double bpm) noexcept
 {
     bpm_.store(bpm, std::memory_order_relaxed);
-    if (bpm >= 30.0 && !thread_.joinable()) {
+    // Mismo predicado que el bucle: NaN/inf no arrancan el análisis (VS-06.4).
+    if (std::isfinite(bpm) && bpm >= 30.0 && !thread_.joinable()) {
         try {
             thread_ = std::jthread([this] { run(); });
         }
@@ -62,16 +64,26 @@ void BeatSync::run()
             break;
 
         const double bpm = bpm_.load(std::memory_order_relaxed);
-        if (bpm < 30.0) {
+        // `bpm < 30` deja pasar NaN e inf (la comparación es false con NaN, inf
+        // supera el umbral): sin el predicado completo, period no sería finito y
+        // el cast de position/period sería UB (VS-06.4).
+        if (!(std::isfinite(bpm) && bpm >= 30.0)) {
             have_last = false; // al reactivar, se resincroniza sin disparar
             continue;
         }
 
         const double period = 60.0 / bpm;
         const double position = position_ ? position_() : 0.0;
+        // El provider es externo: un valor no finito se trata como pausa.
+        if (!std::isfinite(position)) {
+            have_last = false;
+            continue;
+        }
         // beat_index = floor((position - offset) / period), con offset 0.
+        // El tope evita el cast UB si el provider devuelve un valor finito absurdo.
+        const double beat_index = position / period;
         const std::uint64_t current =
-            position > 0.0 ? static_cast<std::uint64_t>(position / period) : 0;
+            position > 0.0 && beat_index < 9.0e15 ? static_cast<std::uint64_t>(beat_index) : 0;
 
         const bool playing = playing_ ? playing_() : false;
         if (!playing || !have_last) {
@@ -82,8 +94,15 @@ void BeatSync::run()
 
         if (current > last_beat && current - last_beat <= kMaxBurst) {
             for (std::uint64_t beat = last_beat + 1; beat <= current; ++beat) {
-                if (on_beat_)
-                    on_beat_(beat);
+                if (on_beat_) {
+                    try {
+                        on_beat_(beat);
+                    }
+                    catch (...) {
+                        // Frontera de hilo: la excepción del handler no puede
+                        // terminar el proceso; el beat ya se disparó y se cuenta.
+                    }
+                }
                 beats_fired_.fetch_add(1, std::memory_order_relaxed);
             }
         }
