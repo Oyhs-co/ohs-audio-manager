@@ -22,6 +22,28 @@ public:
     explicit LightingRepository(const std::filesystem::path& db_path); // abre/crea + tablas
     ~LightingRepository(); // RAII: cierra sqlite3*
 
+    // Guard RAII de transacción (VS-06.3), mismo patrón que library_manager:
+    // BEGIN IMMEDIATE al construir, COMMIT solo con commit() explícito y
+    // ROLLBACK en cualquier otra salida (retorno anticipado, excepción, olvido).
+    // Una sola transacción a la vez por repositorio (el repo no es thread-safe).
+    class Transaction
+    {
+    public:
+        explicit Transaction(LightingRepository& repository);
+        ~Transaction();
+
+        Transaction(const Transaction&) = delete;
+        Transaction& operator=(const Transaction&) = delete;
+
+        // COMMIT; fallo de SQLite → query_failed (el destructor hará ROLLBACK).
+        [[nodiscard]] std::expected<void, LightingError> commit();
+
+    private:
+        LightingRepository& repository_;
+        bool begun_ = false;
+        bool committed_ = false;
+    };
+
     LightingRepository(const LightingRepository&) = delete;
     LightingRepository& operator=(const LightingRepository&) = delete;
 

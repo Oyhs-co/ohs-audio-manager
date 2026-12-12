@@ -77,6 +77,37 @@ LightingRepository::~LightingRepository()
     }
 }
 
+LightingRepository::Transaction::Transaction(LightingRepository& repository)
+    : repository_{repository}
+{
+    // IMMEDIATE: toma el bloqueo de escritura de inmediato, no a mitad de la
+    // importación; si BEGIN falla, commit() y el destructor no lo intentan.
+    if (repository_.db_ != nullptr) {
+        begun_ = sqlite3_exec(repository_.db_, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr)
+                 == SQLITE_OK;
+    }
+}
+
+LightingRepository::Transaction::~Transaction()
+{
+    if (begun_ && !committed_ && repository_.db_ != nullptr) {
+        static_cast<void>(sqlite3_exec(repository_.db_, "ROLLBACK", nullptr, nullptr, nullptr));
+    }
+}
+
+std::expected<void, LightingError> LightingRepository::Transaction::commit()
+{
+    if (repository_.db_ == nullptr || !begun_ || committed_) {
+        return std::unexpected(LightingError::query_failed);
+    }
+    if (sqlite3_exec(repository_.db_, "COMMIT", nullptr, nullptr, nullptr) != SQLITE_OK) {
+        // El COMMIT falló: la transacción sigue viva y el destructor la deshace.
+        return std::unexpected(LightingError::query_failed);
+    }
+    committed_ = true;
+    return {};
+}
+
 std::expected<std::int64_t, LightingError> LightingRepository::add_fixture(const Fixture& fixture)
 {
     if (db_ == nullptr) {

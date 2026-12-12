@@ -228,3 +228,48 @@ TEST(ProfileJson, DuplicateNameImportGetsSuffix)
     EXPECT_EQ(original->address, 5);
     EXPECT_EQ(imported->address, 10);
 }
+
+// VS-06.3: un choque a mitad de la importación (X y "X (importado)" ya existen,
+// igual que S y "S (importado)") falla y la BD queda EXACTAMENTE como antes:
+// el fixture A y la escena T válidos NO quedan insertados.
+TEST(ProfileJson, FailedImportRollsBackEverything)
+{
+    DbHarness harness("ohs_test_profile_rollback.db");
+    ASSERT_TRUE(harness.repository->add_fixture(make_dimmer("X")).has_value());
+    ASSERT_TRUE(harness.repository->add_fixture(make_dimmer("X (importado)")).has_value());
+    const auto scene_id = harness.repository->create_scene("S");
+    ASSERT_TRUE(scene_id.has_value());
+    ASSERT_TRUE(harness.repository->create_scene("S (importado)").has_value());
+
+    // Perfil válido: fixtures [A, X] y escenas [T, S]. X y S chocan dos veces
+    // (nombre y nombre+sufijo), así que la importación se interrumpe tras A.
+    write_text(profile_path("ohs_profile_rollback.json"),
+               R"({"profile_version":1,)"
+               R"("fixtures":[{"name":"A","type":"dimmer","universe":1,"address":1,)"
+               R"("channel_count":1},)"
+               R"({"name":"X","type":"dimmer","universe":1,"address":2,)"
+               R"("channel_count":1}],)"
+               R"("scenes":[{"name":"T","channels":[{"universe":1,"address":3,"value":10}]},)"
+               R"({"name":"S","channels":[]}]})");
+    const auto result =
+        ohs::lighting::load_profile_json(profile_path("ohs_profile_rollback.json"),
+                                         *harness.repository);
+    std::error_code ec;
+    std::filesystem::remove(profile_path("ohs_profile_rollback.json"), ec);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), ProfileError::cannot_read);
+
+    // Estado previo intacto: ni A ni T sobreviven al rollback.
+    const auto fixtures = harness.repository->list_fixtures();
+    ASSERT_TRUE(fixtures.has_value());
+    ASSERT_EQ(fixtures->size(), 2u);
+    EXPECT_EQ((*fixtures)[0].name, "X");
+    EXPECT_EQ((*fixtures)[1].name, "X (importado)");
+    EXPECT_FALSE(find_fixture(*fixtures, "A").has_value());
+
+    const auto scenes = harness.repository->list_scenes();
+    ASSERT_TRUE(scenes.has_value());
+    ASSERT_EQ(scenes->size(), 2u);
+    EXPECT_EQ((*scenes)[0].name, "S");
+    EXPECT_EQ((*scenes)[1].name, "S (importado)");
+}

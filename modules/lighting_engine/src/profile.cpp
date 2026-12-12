@@ -227,7 +227,10 @@ load_profile_json(const std::filesystem::path& path, LightingRepository& reposit
         scenes.push_back(std::move(*scene));
     }
 
-    // Aplicación: todo el perfil ya está validado.
+    // Aplicación: todo el perfil ya está validado. Se ejecuta dentro de UNA
+    // transacción (VS-06.3): cualquier fallo a mitad hace ROLLBACK y la BD
+    // queda exactamente como antes de la importación.
+    LightingRepository::Transaction transaction(repository);
     for (auto& fixture : fixtures) {
         const auto name = fixture.name;
         auto added = add_with_import_suffix(name, [&](const std::string& candidate) {
@@ -250,6 +253,8 @@ load_profile_json(const std::filesystem::path& path, LightingRepository& reposit
                 return std::unexpected(ProfileError::cannot_read);
         }
     }
+    if (!transaction.commit())
+        return std::unexpected(ProfileError::cannot_read);
     return {};
 }
 
