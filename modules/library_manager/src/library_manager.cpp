@@ -170,6 +170,18 @@ LibraryManager::LibraryManager(const std::filesystem::path& db_path)
             return;
         }
     }
+    if (*version < 4) {
+        // VS-03.5: waveform de vista previa cacheada (pares min/max como floats).
+        constexpr const char* kV4 =
+            "CREATE TABLE IF NOT EXISTS waveforms("
+            " track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,"
+            " data BLOB NOT NULL);"
+            "INSERT INTO schema_version(version) VALUES(4);";
+        if (sqlite3_exec(db_, kV4, nullptr, nullptr, nullptr) != SQLITE_OK) {
+            fail();
+            return;
+        }
+    }
 }
 
 LibraryManager::~LibraryManager()
@@ -750,6 +762,58 @@ LibraryManager::track_id_by_path(const std::filesystem::path& path) const
         return std::unexpected(LibraryError::not_found);
     }
     return id;
+}
+
+std::expected<std::optional<std::vector<float>>, LibraryError>
+LibraryManager::waveform(std::int64_t track_id) const
+{
+    if (db_ == nullptr) {
+        return std::unexpected(LibraryError::cannot_open);
+    }
+    sqlite3_stmt* statement = nullptr;
+    if (sqlite3_prepare_v2(db_, "SELECT data FROM waveforms WHERE track_id = ?", -1, &statement,
+                           nullptr)
+        != SQLITE_OK) {
+        return std::unexpected(LibraryError::query_failed);
+    }
+    sqlite3_bind_int64(statement, 1, track_id);
+    std::optional<std::vector<float>> buckets;
+    if (sqlite3_step(statement) == SQLITE_ROW) {
+        const auto* data = static_cast<const float*>(sqlite3_column_blob(statement, 0));
+        const size_t bytes = static_cast<size_t>(sqlite3_column_bytes(statement, 0));
+        buckets = std::vector<float>(reinterpret_cast<const float*>(data),
+                                     reinterpret_cast<const float*>(data) + bytes / sizeof(float));
+    }
+    sqlite3_finalize(statement);
+    return buckets;
+}
+
+std::expected<void, LibraryError>
+LibraryManager::store_waveform(std::int64_t track_id, const std::vector<float>& buckets)
+{
+    if (db_ == nullptr) {
+        return std::unexpected(LibraryError::cannot_open);
+    }
+    if (buckets.empty()) {
+        return {}; // nada que cachear
+    }
+    // Upsert: recalcular sobrescribe la caché anterior.
+    sqlite3_stmt* statement = nullptr;
+    constexpr const char* kUpsert =
+        "INSERT INTO waveforms(track_id,data) VALUES(?,?)"
+        " ON CONFLICT(track_id) DO UPDATE SET data = excluded.data";
+    if (sqlite3_prepare_v2(db_, kUpsert, -1, &statement, nullptr) != SQLITE_OK) {
+        return std::unexpected(LibraryError::query_failed);
+    }
+    sqlite3_bind_int64(statement, 1, track_id);
+    sqlite3_bind_blob(statement, 2, buckets.data(), static_cast<int>(buckets.size() * sizeof(float)),
+                      SQLITE_TRANSIENT);
+    const bool stored = sqlite3_step(statement) == SQLITE_DONE;
+    sqlite3_finalize(statement);
+    if (!stored) {
+        return std::unexpected(LibraryError::query_failed);
+    }
+    return {};
 }
 
 } // namespace ohs::library

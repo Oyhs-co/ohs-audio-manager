@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -121,6 +122,13 @@ public:
     // Localiza una pista de la biblioteca por su ruta (para vincular decks).
     [[nodiscard]] std::expected<std::int64_t, LibraryError>
     track_id_by_path(const std::filesystem::path& path) const;
+
+    // Waveform cacheada (VS-03.5): pares [min,max] por cubo como blob de floats.
+    // nullopt = aún no calculada. `buckets` vacío o corrupto no se almacena.
+    [[nodiscard]] std::expected<std::optional<std::vector<float>>, LibraryError>
+    waveform(std::int64_t track_id) const;
+    [[nodiscard]] std::expected<void, LibraryError>
+    store_waveform(std::int64_t track_id, const std::vector<float>& buckets);
 
 private:
     [[nodiscard]] std::expected<int, LibraryError> schema_version() const;

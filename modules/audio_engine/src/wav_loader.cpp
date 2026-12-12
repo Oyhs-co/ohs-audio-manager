@@ -1,6 +1,7 @@
 #include <ohs/audio/wav_loader.hpp>
 
 #include <miniaudio.h>
+#include <algorithm>
 
 namespace ohs::audio {
 
@@ -80,6 +81,38 @@ std::expected<AudioFileInfo, LoadError> probe_audio_file(const std::filesystem::
     }
     ma_decoder_uninit(&decoder);
     return info;
+}
+
+std::vector<float> compute_waveform(const DecodedAudio& audio, std::uint32_t bucket_count)
+{
+    if (bucket_count == 0 || audio.samples.empty()) {
+        return {};
+    }
+    const size_t channels = audio.channels > 0 ? audio.channels : 1;
+    const size_t total_frames = audio.samples.size() / channels;
+    const size_t frames_per_bucket = std::max<size_t>(1, total_frames / bucket_count);
+
+    std::vector<float> buckets;
+    buckets.reserve(static_cast<size_t>(bucket_count) * 2);
+    for (std::uint32_t bucket = 0; bucket < bucket_count; ++bucket) {
+        const size_t begin = bucket * frames_per_bucket;
+        const size_t end = std::min(total_frames, begin + frames_per_bucket);
+        if (begin >= total_frames) {
+            break; // pista más corta que los cubos pedidos
+        }
+        float min_value = 1.0F;
+        float max_value = -1.0F;
+        for (size_t frame = begin; frame < end; ++frame) {
+            for (size_t c = 0; c < channels; ++c) {
+                const float sample = audio.samples[frame * channels + c];
+                min_value = std::min(min_value, sample);
+                max_value = std::max(max_value, sample);
+            }
+        }
+        buckets.push_back(min_value);
+        buckets.push_back(max_value);
+    }
+    return buckets;
 }
 
 } // namespace ohs::audio

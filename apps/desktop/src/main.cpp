@@ -1,3 +1,4 @@
+#include <wx/dcbuffer.h>
 #include <wx/fileconf.h>
 #include <wx/stdpaths.h>
 #include <wx/wx.h>
@@ -17,6 +18,55 @@
 #include <thread>
 
 namespace {
+
+// Panel de vista previa de la waveform del deck seleccionado (VS-03.5).
+// Dibuja pares [min,max] por cubo alrededor del eje central.
+class WaveformPanel final : public wxPanel
+{
+public:
+    WaveformPanel(wxWindow* parent)
+        : wxPanel(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxFULL_REPAINT_ON_RESIZE)
+    {
+        SetBackgroundStyle(wxBG_STYLE_PAINT);
+        Bind(wxEVT_PAINT, [this](wxPaintEvent&) { OnPaint(); });
+        SetBackgroundColour(*wxBLACK);
+    }
+
+    void SetBuckets(std::vector<float> buckets)
+    {
+        buckets_ = std::move(buckets);
+        Refresh();
+    }
+
+private:
+    void OnPaint()
+    {
+        wxBufferedPaintDC dc(this);
+        const wxSize size = GetClientSize();
+        dc.SetBackground(*wxBLACK_BRUSH);
+        dc.Clear();
+
+        dc.SetPen(wxPen(wxColour(70, 70, 70)));
+        dc.DrawLine(0, size.y / 2, size.x, size.y / 2);
+        if (buckets_.empty()) {
+            return;
+        }
+
+        dc.SetPen(wxPen(wxColour(90, 170, 255), 1));
+        const float half = static_cast<float>(size.y) / 2.0F;
+        const float width = static_cast<float>(size.x);
+        const size_t bucket_count = buckets_.size() / 2;
+        for (size_t i = 0; i < bucket_count; ++i) {
+            const float min_value = buckets_[i * 2];
+            const float max_value = buckets_[i * 2 + 1];
+            const int x = static_cast<int>(width * static_cast<float>(i) / static_cast<float>(bucket_count));
+            dc.DrawLine(x, static_cast<int>(half - max_value * half),
+                        x + 1, static_cast<int>(half - min_value * half));
+        }
+    }
+
+    std::vector<float> buckets_; // pares [min,max]
+};
 
 class Frame final : public wxFrame
 {
@@ -127,6 +177,10 @@ public:
         level_right_gauge_ = new wxGauge(panel, wxID_ANY, 100);
         meter_row->Add(level_right_gauge_, 1, wxALIGN_CENTRE_VERTICAL);
         sizer->Add(meter_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+
+        // Waveform de vista previa del deck seleccionado (VS-03.5).
+        waveform_panel_ = new WaveformPanel(panel);
+        sizer->Add(waveform_panel_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
         // Playlists (VS-03.3): CRUD persistente + contenido ordenado.
         auto* playlists_row = new wxBoxSizer(wxHORIZONTAL);
@@ -284,6 +338,7 @@ private:
         }
         play_button_->Enable(true);
         RefreshCueList();
+        EnsureWaveform(deck_index);
         status_->SetLabel(wxString::Format("Deck %c — Cargado: %s", deck_index == 1 ? 'B' : 'A', name));
     }
 
@@ -371,6 +426,47 @@ private:
     {
         UpdateEqSliders();
         RefreshCueList();
+        UpdateWaveformPanel();
+    }
+
+    void EnsureWaveform(int deck_index)
+    {
+        const std::filesystem::path path = service_.loaded_track_path(deck_index);
+        if (path.empty()) {
+            deck_waveforms_[static_cast<size_t>(deck_index)].reset();
+            UpdateWaveformPanel();
+            return;
+        }
+        const auto track_id = library_.track_id_by_path(path);
+        if (!track_id.has_value()) {
+            return; // pista fuera de la biblioteca: sin waveform
+        }
+        const auto cached = library_.waveform(*track_id);
+        if (cached.has_value() && cached->has_value()) {
+            deck_waveforms_[static_cast<size_t>(deck_index)] = std::move(**cached);
+            UpdateWaveformPanel();
+            return;
+        }
+        // Worker: decodifica + calcula cubos + cachea en BD + publica por CallAfter.
+        waveform_thread_ = std::jthread([this, path, deck_index, track_id = *track_id] {
+            auto audio = ohs::audio::load_audio_file(path);
+            if (!audio.has_value()) {
+                return;
+            }
+            auto buckets = ohs::audio::compute_waveform(*audio, 1200);
+            (void)library_.store_waveform(track_id, buckets);
+            CallAfter([this, deck_index, buckets = std::move(buckets)]() mutable {
+                deck_waveforms_[static_cast<size_t>(deck_index)] = std::move(buckets);
+                UpdateWaveformPanel();
+            });
+        });
+    }
+
+    void UpdateWaveformPanel()
+    {
+        const size_t deck_index = static_cast<size_t>(SelectedDeck());
+        const auto& waveform = deck_waveforms_[deck_index];
+        waveform_panel_->SetBuckets(waveform.has_value() ? *waveform : std::vector<float>{});
     }
 
     void OnCueChanged()
@@ -762,6 +858,8 @@ private:
     wxCheckBox* limiter_checkbox_ = nullptr;
     wxListBox* cue_list_ = nullptr;
     std::optional<std::int64_t> cue_track_id_;
+    WaveformPanel* waveform_panel_ = nullptr;
+    std::array<std::optional<std::vector<float>>, 2> deck_waveforms_;
     wxGauge* level_left_gauge_ = nullptr;
     wxGauge* level_right_gauge_ = nullptr;
     wxRadioBox* deck_selector_ = nullptr;
@@ -773,6 +871,7 @@ private:
     bool device_fell_back_ = false;
     // Declarado último: se destruye (y espera) al worker antes que los demás miembros.
     std::optional<std::jthread> worker_thread_;
+    std::optional<std::jthread> waveform_thread_;
 };
 
 class App final : public wxApp

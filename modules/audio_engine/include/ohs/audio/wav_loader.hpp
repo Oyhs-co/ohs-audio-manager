@@ -38,4 +38,8 @@ struct AudioFileInfo
 };
 [[nodiscard]] std::expected<AudioFileInfo, LoadError> probe_audio_file(const std::filesystem::path& path);
 
+// Waveform de vista previa (VS-03.5): pares [min,max] por cubo sobre la pista
+// decodificada (ambos canales). `buckets` cubos; audio vacío → vector vacío.
+[[nodiscard]] std::vector<float> compute_waveform(const DecodedAudio& audio, std::uint32_t bucket_count);
+
 } // namespace ohs::audio
