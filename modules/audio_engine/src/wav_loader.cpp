@@ -2,6 +2,7 @@
 
 #include <miniaudio.h>
 #include <algorithm>
+#include <cmath>
 
 namespace ohs::audio {
 
