@@ -19,6 +19,8 @@ enum class LibraryError
     duplicate_name,
     duplicate_track,
     not_found,
+    out_of_range,
+    invalid_range,
 };
 
 // Pista de la biblioteca (VS-03.1): metadatos iniciales; los archivos siguen en
@@ -32,6 +34,25 @@ struct LibraryTrack
     std::uint32_t sample_rate{0};
     std::uint32_t channels{0};
     std::string added_at; // ISO-8601 UTC
+};
+
+// Cue point (VS-03.4): marcador de posición dentro de una pista.
+struct CuePoint
+{
+    std::int64_t id{0};
+    std::int64_t track_id{0};
+    double position_seconds{0.0};
+    std::string name;
+};
+
+// Loop (VS-03.4): tramo [inicio, fin) dentro de una pista.
+struct Loop
+{
+    std::int64_t id{0};
+    std::int64_t track_id{0};
+    double start_seconds{0.0};
+    double end_seconds{0.0};
+    std::string name;
 };
 
 // Playlist (VS-03.3): nombre único y pistas ordenadas (sin duplicar pista).
@@ -85,8 +106,25 @@ public:
     [[nodiscard]] std::expected<std::vector<LibraryTrack>, LibraryError>
     playlist_tracks(std::int64_t playlist_id) const;
 
+    // Cue points y loops (VS-03.4): validados contra la duración de la pista.
+    [[nodiscard]] std::expected<void, LibraryError>
+    add_cue_point(std::int64_t track_id, double position_seconds, const std::string& name);
+    [[nodiscard]] std::expected<void, LibraryError> remove_cue_point(std::int64_t cue_id);
+    [[nodiscard]] std::expected<std::vector<CuePoint>, LibraryError>
+    cue_points(std::int64_t track_id) const;
+
+    [[nodiscard]] std::expected<void, LibraryError>
+    add_loop(std::int64_t track_id, double start_seconds, double end_seconds, const std::string& name);
+    [[nodiscard]] std::expected<void, LibraryError> remove_loop(std::int64_t loop_id);
+    [[nodiscard]] std::expected<std::vector<Loop>, LibraryError> loops(std::int64_t track_id) const;
+
+    // Localiza una pista de la biblioteca por su ruta (para vincular decks).
+    [[nodiscard]] std::expected<std::int64_t, LibraryError>
+    track_id_by_path(const std::filesystem::path& path) const;
+
 private:
     [[nodiscard]] std::expected<int, LibraryError> schema_version() const;
+    [[nodiscard]] std::expected<double, LibraryError> track_duration(std::int64_t track_id) const;
 
     sqlite3* db_ = nullptr;
 };

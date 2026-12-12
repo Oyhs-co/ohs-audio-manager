@@ -117,6 +117,11 @@ bool PlaybackService::channel_cue(int deck_index) const noexcept
     return engine_.channel_cue(deck_index);
 }
 
+const std::filesystem::path& PlaybackService::loaded_track_path(int deck_index) const noexcept
+{
+    return deck(deck_index).track_path();
+}
+
 void PlaybackService::set_limiter_enabled(bool enabled) noexcept
 {
     engine_.set_limiter_enabled(enabled);

@@ -51,6 +51,8 @@ public:
     [[nodiscard]] const std::string& id() const noexcept;
     [[nodiscard]] bool has_track() const noexcept;
     [[nodiscard]] const std::string& track_name() const noexcept;
+    // Ruta del archivo cargado (para vincular con la biblioteca); vacía si no hay pista.
+    [[nodiscard]] const std::filesystem::path& track_path() const noexcept;
     [[nodiscard]] ohs::audio::PlaybackStatus status() const noexcept;
     [[nodiscard]] std::uint64_t position_frames() const noexcept;
     [[nodiscard]] double duration_seconds() const noexcept;
@@ -64,6 +66,7 @@ private:
     ohs::dsp::ThreeBandEq eq_;
     std::optional<ohs::audio::DecodedAudio> track_;
     std::string track_name_;
+    std::filesystem::path track_path_;
 };
 
 } // namespace ohs::deck

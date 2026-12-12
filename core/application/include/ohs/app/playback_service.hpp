@@ -73,6 +73,9 @@ public:
     void set_channel_cue(int deck_index, bool enabled) noexcept;
     [[nodiscard]] bool channel_cue(int deck_index) const noexcept;
 
+    // Ruta del archivo cargado en el deck (VS-03.4); vacía si no hay pista.
+    [[nodiscard]] const std::filesystem::path& loaded_track_path(int deck_index) const noexcept;
+
     // Limitador de seguridad del master (VS-02.8): techo fijo 0.95.
     void set_limiter_enabled(bool enabled) noexcept;
     [[nodiscard]] bool limiter_enabled() const noexcept;

@@ -179,6 +179,19 @@ public:
         limiter_checkbox_->Bind(wxEVT_CHECKBOX, [this](auto&) { OnLimiterChanged(); });
         sizer->Add(limiter_checkbox_, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
+        // Cue points y loops del track cargado en el deck seleccionado (VS-03.4).
+        auto* cues_row = new wxBoxSizer(wxHORIZONTAL);
+        auto* mark_cue_button = new wxButton(panel, wxID_ANY, "Marcar cue aqu&í");
+        auto* mark_loop_button = new wxButton(panel, wxID_ANY, "Marcar &loop de 8s");
+        mark_cue_button->Bind(wxEVT_BUTTON, [this](auto&) { OnMarkCue(); });
+        mark_loop_button->Bind(wxEVT_BUTTON, [this](auto&) { OnMarkLoop(); });
+        cues_row->Add(mark_cue_button, 0, wxRIGHT, 8);
+        cues_row->Add(mark_loop_button, 0);
+        sizer->Add(cues_row, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        sizer->Add(new wxStaticText(panel, wxID_ANY, "Cues del deck seleccionado:"), 0, wxLEFT | wxRIGHT, 8);
+        cue_list_ = new wxListBox(panel, wxID_ANY);
+        sizer->Add(cue_list_, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+
         sizer->Add(status_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
         panel->SetSizer(sizer);
 
@@ -270,6 +283,7 @@ private:
             return;
         }
         play_button_->Enable(true);
+        RefreshCueList();
         status_->SetLabel(wxString::Format("Deck %c — Cargado: %s", deck_index == 1 ? 'B' : 'A', name));
     }
 
@@ -356,6 +370,7 @@ private:
     void OnDeckSelectionChanged()
     {
         UpdateEqSliders();
+        RefreshCueList();
     }
 
     void OnCueChanged()
@@ -562,6 +577,66 @@ private:
         config_.Flush();
     }
 
+    // VS-03.4: cues y loops del track cargado en el deck seleccionado.
+    void RefreshCueList()
+    {
+        cue_list_->Clear();
+        cue_track_id_.reset();
+        const std::filesystem::path path = service_.loaded_track_path(SelectedDeck());
+        if (path.empty()) {
+            return;
+        }
+        const auto track_id = library_.track_id_by_path(path);
+        if (!track_id.has_value()) {
+            return; // la pista cargada no proviene de la biblioteca
+        }
+        cue_track_id_ = *track_id;
+        const auto cues = library_.cue_points(*cue_track_id_);
+        if (!cues.has_value()) {
+            return;
+        }
+        for (const auto& cue : *cues) {
+            const int total = static_cast<int>(cue.position_seconds + 0.5);
+            cue_list_->Append(wxString::Format("%02d:%02d  %s", total / 60, total % 60,
+                                               wxString::FromUTF8(cue.name)));
+        }
+    }
+
+    void OnMarkCue()
+    {
+        if (!cue_track_id_.has_value()) {
+            wxMessageBox("Carga una pista de la biblioteca en el deck para marcar cues.",
+                         wxString(ohs::app_title()), wxOK | wxICON_INFORMATION);
+            return;
+        }
+        const double position = service_.snapshot(SelectedDeck()).position_seconds;
+        if (auto result = library_.add_cue_point(*cue_track_id_, position, ""); !result.has_value()) {
+            wxMessageBox("No se pudo marcar el cue (posición fuera de la pista).",
+                         wxString(ohs::app_title()), wxOK | wxICON_ERROR);
+            return;
+        }
+        RefreshCueList();
+    }
+
+    void OnMarkLoop()
+    {
+        if (!cue_track_id_.has_value()) {
+            wxMessageBox("Carga una pista de la biblioteca en el deck para marcar loops.",
+                         wxString(ohs::app_title()), wxOK | wxICON_INFORMATION);
+            return;
+        }
+        const double start = service_.snapshot(SelectedDeck()).position_seconds;
+        if (auto result = library_.add_loop(*cue_track_id_, start, start + 8.0, "");
+            !result.has_value()) {
+            wxMessageBox(result.error() == ohs::library::LibraryError::out_of_range
+                             ? "El loop se sale de la pista."
+                             : "No se pudo marcar el loop.",
+                         wxString(ohs::app_title()), wxOK | wxICON_ERROR);
+            return;
+        }
+        RefreshCueList();
+    }
+
     void OnFaderChanged(int deck_index, wxSlider* slider)
     {
         const int percent = slider->GetValue();
@@ -685,6 +760,8 @@ private:
     std::array<wxSlider*, ohs::dsp::ThreeBandEq::kBandCount> eq_sliders_{};
     wxCheckBox* cue_checkbox_ = nullptr;
     wxCheckBox* limiter_checkbox_ = nullptr;
+    wxListBox* cue_list_ = nullptr;
+    std::optional<std::int64_t> cue_track_id_;
     wxGauge* level_left_gauge_ = nullptr;
     wxGauge* level_right_gauge_ = nullptr;
     wxRadioBox* deck_selector_ = nullptr;

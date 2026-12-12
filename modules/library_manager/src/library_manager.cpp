@@ -7,7 +7,7 @@
 namespace ohs::library {
 
 namespace {
-constexpr int kCurrentSchemaVersion = 2;
+constexpr int kCurrentSchemaVersion = 3;
 
 std::string utc_now_iso()
 {
@@ -146,6 +146,26 @@ LibraryManager::LibraryManager(const std::filesystem::path& db_path)
             " UNIQUE(playlist_id, track_id));"
             "INSERT INTO schema_version(version) VALUES(2);";
         if (sqlite3_exec(db_, kV2, nullptr, nullptr, nullptr) != SQLITE_OK) {
+            fail();
+            return;
+        }
+    }
+    if (*version < 3) {
+        // VS-03.4: cue points y loops; validación de rango en la aplicación.
+        constexpr const char* kV3 =
+            "CREATE TABLE IF NOT EXISTS cue_points("
+            " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,"
+            " position_seconds REAL NOT NULL CHECK(position_seconds >= 0),"
+            " name TEXT NOT NULL DEFAULT '');"
+            "CREATE TABLE IF NOT EXISTS loops("
+            " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,"
+            " start_seconds REAL NOT NULL CHECK(start_seconds >= 0),"
+            " end_seconds REAL NOT NULL CHECK(end_seconds > start_seconds),"
+            " name TEXT NOT NULL DEFAULT '');"
+            "INSERT INTO schema_version(version) VALUES(3);";
+        if (sqlite3_exec(db_, kV3, nullptr, nullptr, nullptr) != SQLITE_OK) {
             fail();
             return;
         }
@@ -523,6 +543,213 @@ LibraryManager::playlist_tracks(std::int64_t playlist_id) const
     }
     sqlite3_finalize(statement);
     return tracks;
+}
+
+std::expected<double, LibraryError> LibraryManager::track_duration(std::int64_t track_id) const
+{
+    sqlite3_stmt* statement = nullptr;
+    if (sqlite3_prepare_v2(db_, "SELECT duration_seconds FROM tracks WHERE id = ?", -1, &statement,
+                           nullptr)
+        != SQLITE_OK) {
+        return std::unexpected(LibraryError::query_failed);
+    }
+    sqlite3_bind_int64(statement, 1, track_id);
+    double duration = -1.0;
+    if (sqlite3_step(statement) == SQLITE_ROW) {
+        duration = sqlite3_column_double(statement, 0);
+    }
+    sqlite3_finalize(statement);
+    if (duration < 0.0) {
+        return std::unexpected(LibraryError::not_found);
+    }
+    return duration;
+}
+
+std::expected<void, LibraryError>
+LibraryManager::add_cue_point(std::int64_t track_id, double position_seconds, const std::string& name)
+{
+    if (db_ == nullptr) {
+        return std::unexpected(LibraryError::cannot_open);
+    }
+    const auto duration = track_duration(track_id);
+    if (!duration.has_value()) {
+        return std::unexpected(duration.error());
+    }
+    // Validación (VS-03.4): el cue debe caer dentro de la pista.
+    if (position_seconds < 0.0 || position_seconds > *duration) {
+        return std::unexpected(LibraryError::out_of_range);
+    }
+    sqlite3_stmt* statement = nullptr;
+    if (sqlite3_prepare_v2(db_,
+                           "INSERT INTO cue_points(track_id,position_seconds,name) VALUES(?,?,?)",
+                           -1, &statement, nullptr)
+        != SQLITE_OK) {
+        return std::unexpected(LibraryError::query_failed);
+    }
+    sqlite3_bind_int64(statement, 1, track_id);
+    sqlite3_bind_double(statement, 2, position_seconds);
+    sqlite3_bind_text(statement, 3, name.c_str(), -1, SQLITE_TRANSIENT);
+    const bool inserted = sqlite3_step(statement) == SQLITE_DONE;
+    sqlite3_finalize(statement);
+    if (!inserted) {
+        return std::unexpected(LibraryError::query_failed);
+    }
+    return {};
+}
+
+std::expected<void, LibraryError> LibraryManager::remove_cue_point(std::int64_t cue_id)
+{
+    if (db_ == nullptr) {
+        return std::unexpected(LibraryError::cannot_open);
+    }
+    sqlite3_stmt* statement = nullptr;
+    if (sqlite3_prepare_v2(db_, "DELETE FROM cue_points WHERE id = ?", -1, &statement, nullptr)
+        != SQLITE_OK) {
+        return std::unexpected(LibraryError::query_failed);
+    }
+    sqlite3_bind_int64(statement, 1, cue_id);
+    const bool deleted = sqlite3_step(statement) == SQLITE_DONE && sqlite3_changes(db_) > 0;
+    sqlite3_finalize(statement);
+    if (!deleted) {
+        return std::unexpected(LibraryError::not_found);
+    }
+    return {};
+}
+
+std::expected<std::vector<CuePoint>, LibraryError> LibraryManager::cue_points(std::int64_t track_id) const
+{
+    if (db_ == nullptr) {
+        return std::unexpected(LibraryError::cannot_open);
+    }
+    std::vector<CuePoint> cues;
+    sqlite3_stmt* statement = nullptr;
+    constexpr const char* kSelect =
+        "SELECT id,track_id,position_seconds,name FROM cue_points"
+        " WHERE track_id = ? ORDER BY position_seconds";
+    if (sqlite3_prepare_v2(db_, kSelect, -1, &statement, nullptr) != SQLITE_OK) {
+        return std::unexpected(LibraryError::query_failed);
+    }
+    sqlite3_bind_int64(statement, 1, track_id);
+    while (sqlite3_step(statement) == SQLITE_ROW) {
+        cues.push_back(CuePoint{
+            .id = sqlite3_column_int64(statement, 0),
+            .track_id = sqlite3_column_int64(statement, 1),
+            .position_seconds = sqlite3_column_double(statement, 2),
+            .name = reinterpret_cast<const char*>(sqlite3_column_text(statement, 3)),
+        });
+    }
+    sqlite3_finalize(statement);
+    return cues;
+}
+
+std::expected<void, LibraryError>
+LibraryManager::add_loop(std::int64_t track_id, double start_seconds, double end_seconds,
+                         const std::string& name)
+{
+    if (db_ == nullptr) {
+        return std::unexpected(LibraryError::cannot_open);
+    }
+    if (end_seconds <= start_seconds) {
+        return std::unexpected(LibraryError::invalid_range);
+    }
+    const auto duration = track_duration(track_id);
+    if (!duration.has_value()) {
+        return std::unexpected(duration.error());
+    }
+    if (start_seconds < 0.0 || end_seconds > *duration) {
+        return std::unexpected(LibraryError::out_of_range);
+    }
+    sqlite3_stmt* statement = nullptr;
+    if (sqlite3_prepare_v2(db_,
+                           "INSERT INTO loops(track_id,start_seconds,end_seconds,name) VALUES(?,?,?,?)",
+                           -1, &statement, nullptr)
+        != SQLITE_OK) {
+        return std::unexpected(LibraryError::query_failed);
+    }
+    sqlite3_bind_int64(statement, 1, track_id);
+    sqlite3_bind_double(statement, 2, start_seconds);
+    sqlite3_bind_double(statement, 3, end_seconds);
+    sqlite3_bind_text(statement, 4, name.c_str(), -1, SQLITE_TRANSIENT);
+    const bool inserted = sqlite3_step(statement) == SQLITE_DONE;
+    sqlite3_finalize(statement);
+    if (!inserted) {
+        return std::unexpected(LibraryError::query_failed);
+    }
+    return {};
+}
+
+std::expected<void, LibraryError> LibraryManager::remove_loop(std::int64_t loop_id)
+{
+    if (db_ == nullptr) {
+        return std::unexpected(LibraryError::cannot_open);
+    }
+    sqlite3_stmt* statement = nullptr;
+    if (sqlite3_prepare_v2(db_, "DELETE FROM loops WHERE id = ?", -1, &statement, nullptr) != SQLITE_OK) {
+        return std::unexpected(LibraryError::query_failed);
+    }
+    sqlite3_bind_int64(statement, 1, loop_id);
+    const bool deleted = sqlite3_step(statement) == SQLITE_DONE && sqlite3_changes(db_) > 0;
+    sqlite3_finalize(statement);
+    if (!deleted) {
+        return std::unexpected(LibraryError::not_found);
+    }
+    return {};
+}
+
+std::expected<std::vector<Loop>, LibraryError> LibraryManager::loops(std::int64_t track_id) const
+{
+    if (db_ == nullptr) {
+        return std::unexpected(LibraryError::cannot_open);
+    }
+    std::vector<Loop> loops;
+    sqlite3_stmt* statement = nullptr;
+    constexpr const char* kSelect =
+        "SELECT id,track_id,start_seconds,end_seconds,name FROM loops"
+        " WHERE track_id = ? ORDER BY start_seconds";
+    if (sqlite3_prepare_v2(db_, kSelect, -1, &statement, nullptr) != SQLITE_OK) {
+        return std::unexpected(LibraryError::query_failed);
+    }
+    sqlite3_bind_int64(statement, 1, track_id);
+    while (sqlite3_step(statement) == SQLITE_ROW) {
+        loops.push_back(Loop{
+            .id = sqlite3_column_int64(statement, 0),
+            .track_id = sqlite3_column_int64(statement, 1),
+            .start_seconds = sqlite3_column_double(statement, 2),
+            .end_seconds = sqlite3_column_double(statement, 3),
+            .name = reinterpret_cast<const char*>(sqlite3_column_text(statement, 4)),
+        });
+    }
+    sqlite3_finalize(statement);
+    return loops;
+}
+
+std::expected<std::int64_t, LibraryError>
+LibraryManager::track_id_by_path(const std::filesystem::path& path) const
+{
+    if (db_ == nullptr) {
+        return std::unexpected(LibraryError::cannot_open);
+    }
+#ifdef _WIN32
+    const auto u8 = path.generic_u8string();
+    const std::string path_str(reinterpret_cast<const char*>(u8.c_str()), u8.size());
+#else
+    const std::string path_str = path.generic_string();
+#endif
+    sqlite3_stmt* statement = nullptr;
+    if (sqlite3_prepare_v2(db_, "SELECT id FROM tracks WHERE path = ?", -1, &statement, nullptr)
+        != SQLITE_OK) {
+        return std::unexpected(LibraryError::query_failed);
+    }
+    sqlite3_bind_text(statement, 1, path_str.c_str(), -1, SQLITE_TRANSIENT);
+    std::int64_t id = -1;
+    if (sqlite3_step(statement) == SQLITE_ROW) {
+        id = sqlite3_column_int64(statement, 0);
+    }
+    sqlite3_finalize(statement);
+    if (id < 0) {
+        return std::unexpected(LibraryError::not_found);
+    }
+    return id;
 }
 
 } // namespace ohs::library

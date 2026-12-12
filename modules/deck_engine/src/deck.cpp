@@ -27,6 +27,7 @@ Deck::load(const std::filesystem::path& path, std::string display_name)
     state_.read_frame.store(0, std::memory_order_relaxed);
     track_ = std::move(*audio);
     track_name_ = std::move(display_name);
+    track_path_ = path;
     return {};
 }
 
@@ -100,6 +101,11 @@ bool Deck::has_track() const noexcept
 const std::string& Deck::track_name() const noexcept
 {
     return track_name_;
+}
+
+const std::filesystem::path& Deck::track_path() const noexcept
+{
+    return track_path_;
 }
 
 ohs::audio::PlaybackStatus Deck::status() const noexcept
