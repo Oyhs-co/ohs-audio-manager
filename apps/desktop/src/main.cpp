@@ -74,13 +74,14 @@ class Frame final : public wxFrame
 {
 public:
     Frame(ohs::audio::AudioEngine& engine, ohs::app::PlaybackService& service,
-          ohs::library::LibraryManager& library, ohs::midi::MidiEngine& midi, wxFileConfig& config,
-          bool selection_fell_back)
+          ohs::library::LibraryManager& library, ohs::midi::MidiEngine& midi,
+          std::filesystem::path mapping_path, wxFileConfig& config, bool selection_fell_back)
         : wxFrame(nullptr, wxID_ANY, wxString(ohs::app_title()))
         , engine_(engine)
         , service_(service)
         , library_(library)
         , midi_(midi)
+        , mapping_path_(std::move(mapping_path))
         , config_(config)
     {
         auto* panel = new wxPanel(this);
@@ -225,7 +226,14 @@ public:
         playlist_buttons->Add(add_track_button, 0, wxRIGHT, 8);
         playlist_buttons->Add(remove_track_button, 0, wxRIGHT, 8);
         playlist_buttons->Add(up_button, 0, wxRIGHT, 8);
-        playlist_buttons->Add(down_button, 0);
+        playlist_buttons->Add(down_button, 0, wxRIGHT, 8);
+
+        auto* export_mapping_button = new wxButton(panel, wxID_ANY, "E&xportar mapping...");
+        auto* import_mapping_button = new wxButton(panel, wxID_ANY, "I&mportar mapping...");
+        export_mapping_button->Bind(wxEVT_BUTTON, [this](auto&) { OnExportMapping(); });
+        import_mapping_button->Bind(wxEVT_BUTTON, [this](auto&) { OnImportMapping(); });
+        playlist_buttons->Add(export_mapping_button, 0, wxRIGHT, 8);
+        playlist_buttons->Add(import_mapping_button, 0);
         sizer->Add(playlist_buttons, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
         // Selector de deck (VS-02.2): los controles de transporte actúan sobre el elegido.
@@ -241,8 +249,8 @@ public:
         cue_checkbox_->Bind(wxEVT_CHECKBOX, [this](auto&) { OnCueChanged(); });
         sizer->Add(cue_checkbox_, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
-        // MIDI (VS-03.8): los comandos llegan desde el hilo de RtMidi y se
-        // ejecutan en el hilo de UI vía CallAfter.
+        // MIDI (VS-03.8/03.9): mapping persistente + comandos del hilo de RtMidi
+        // ejecutados en el hilo de UI vía CallAfter.
         midi_.start_capture([this](const ohs::midi::MidiCommand& command) {
             CallAfter([this, command] { ExecuteMidiCommand(command); });
         });
@@ -733,6 +741,47 @@ private:
         config_.Flush();
     }
 
+    // VS-03.9: exportar/importar el mapping MIDI (validación estricta al importar).
+    void OnExportMapping()
+    {
+        wxFileDialog dialog(this, "Exportar mapping MIDI", "", "midi_mapping.json",
+                            "Mapping MIDI (*.json)|*.json", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+        if (dialog.ShowModal() != wxID_OK) {
+            return;
+        }
+        if (auto result =
+                ohs::midi::save_mapping_json(midi_.bindings(), dialog.GetPath().ToStdWstring());
+            !result.has_value()) {
+            wxMessageBox("No se pudo exportar el mapping.",
+                         wxString(ohs::app_title()), wxOK | wxICON_ERROR);
+        }
+    }
+
+    void OnImportMapping()
+    {
+        wxFileDialog dialog(this, "Importar mapping MIDI", "", "", "Mapping MIDI (*.json)|*.json",
+                            wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+        if (dialog.ShowModal() != wxID_OK) {
+            return;
+        }
+        auto loaded = ohs::midi::load_mapping_json(dialog.GetPath().ToStdWstring());
+        if (!loaded.has_value()) {
+            const wxString reason =
+                loaded.error() == ohs::midi::MappingError::cannot_read
+                    ? "No se pudo leer el archivo."
+                    : "El archivo no es un mapping válido (formato o valores incorrectos).";
+            wxMessageBox(reason, wxString(ohs::app_title()), wxOK | wxICON_ERROR);
+            return;
+        }
+        midi_.set_bindings(*loaded);
+        // Guardado automático: el mapping importado queda como mapping de la app.
+        if (auto result = ohs::midi::save_mapping_json(midi_.bindings(), mapping_path_); !result.has_value()) {
+            wxMessageBox("Importado, pero no se pudo guardar automáticamente.",
+                         wxString(ohs::app_title()), wxOK | wxICON_WARNING);
+        }
+        status_->SetLabel("Mapping MIDI importado.");
+    }
+
     // VS-03.6: BPM — análisis en worker si la pista no lo tiene; edición manual.
     void EnsureBpm(int deck_index)
     {
@@ -954,6 +1003,7 @@ private:
     ohs::app::PlaybackService& service_;
     ohs::library::LibraryManager& library_;
     ohs::midi::MidiEngine& midi_;
+    std::filesystem::path mapping_path_;
     wxFileConfig& config_;
     wxListBox* device_list_ = nullptr;
     wxListBox* library_list_ = nullptr;
@@ -1012,6 +1062,17 @@ public:
         std::filesystem::create_directories(data_dir);
         library_ = std::make_unique<ohs::library::LibraryManager>(data_dir / "library.db");
 
+        // Mapping MIDI persistente (VS-03.9): carga si existe, default si no.
+        mapping_path_ = data_dir / "midi_mapping.json";
+        if (std::filesystem::exists(mapping_path_)) {
+            auto loaded = ohs::midi::load_mapping_json(mapping_path_);
+            if (loaded.has_value()) {
+                midi_.set_bindings(*loaded);
+            }
+        } else {
+            (void)ohs::midi::save_mapping_json(midi_.bindings(), mapping_path_);
+        }
+
         service_.set_volume(static_cast<float>(config_->Read("audio/volume", 100)) / 100.0F);
         service_.set_channel_gain(0, static_cast<float>(config_->Read("audio/fader_a", 100)) / 100.0F);
         service_.set_channel_gain(1, static_cast<float>(config_->Read("audio/fader_b", 100)) / 100.0F);
@@ -1039,7 +1100,8 @@ public:
             }
         }
 
-        auto* frame = new Frame(engine_, service_, *library_, midi_, *config_, selection_fell_back);
+        auto* frame = new Frame(engine_, service_, *library_, midi_, mapping_path_, *config_,
+                                selection_fell_back);
         frame->Show(true);
         return true;
     }
@@ -1055,6 +1117,7 @@ private:
     ohs::app::PlaybackService service_{engine_};
     std::unique_ptr<ohs::library::LibraryManager> library_;
     ohs::midi::MidiEngine midi_;
+    std::filesystem::path mapping_path_;
     std::unique_ptr<wxFileConfig> config_;
 };
 

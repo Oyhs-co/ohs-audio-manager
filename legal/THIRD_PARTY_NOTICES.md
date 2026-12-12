@@ -33,6 +33,12 @@ Este software utiliza componentes de terceros cuyos avisos se reproducen o refer
 - Licencia: MIT
 - Resumen de obligaciones: conservar el aviso de copyright MIT en las distribuciones.
 
+## nlohmann/json 3.12.0
+
+- Proyecto: https://github.com/nlohmann/json
+- Licencia: MIT
+- Resumen de obligaciones: conservar el aviso de copyright MIT en las distribuciones.
+
 ## Librerías incluidas y compiladas por wxWidgets
 
 zlib, libpng, libjpeg (IJG), libtiff, expat, pcre2, sqlite3 y otras utilidades incluidas en el árbol de wxWidgets bajo sus licencias permisivas originales. El detalle se auditará con ScanCode Toolkit antes de la primera distribución.

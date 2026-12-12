@@ -60,6 +60,17 @@ Estado: inventario inicial (VS-00.4). Auditoría completa con ScanCode Toolkit p
 - **Forma de integración:** CMake FetchContent, estática; enumeración de dispositivos (VS-03.7). Nota: RtMidi 6.1 activa `BUILD_SHARED_LIBS` en su CMakeLists — el proyecto fuerza estático globalmente.
 - **Redistribución:** incluir el aviso de copyright MIT con las distribuciones.
 
+## nlohmann/json
+
+- **Nombre y versión exacta:** nlohmann/json 3.12.0 (tag `v3.12.0`, release 2025-04-11)
+- **URL del proyecto original:** https://github.com/nlohmann/json
+- **Identificador SPDX:** `MIT`
+- **Licencia y texto aplicable:** MIT. Texto en `LICENSE.MIT` del repositorio.
+- **Modificaciones locales:** ninguna (consumido por tag, sin parches).
+- **Dependencias transitivas relevantes:** ninguna (header-only).
+- **Forma de integración:** CMake FetchContent, header-only; usado para el JSON de mappings MIDI (VS-03.9).
+- **Redistribución:** incluir el aviso de copyright MIT con las distribuciones.
+
 ## Toolchains y herramientas de build
 
 CMake, MSVC, GCC y Ninja se usan solo para compilar; no se redistribuyen con la aplicación. Sus licencias no generan obligaciones sobre los binarios resultantes. GitHub Actions se rige por sus términos de servicio.
