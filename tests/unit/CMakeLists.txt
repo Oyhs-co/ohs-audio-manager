@@ -19,6 +19,9 @@ add_executable(unit_tests
     fixture_test.cpp
     scene_test.cpp
     sacn_test.cpp
+    sequence_test.cpp
+    beat_sync_test.cpp
+    profile_test.cpp
 )
 target_link_libraries(unit_tests PRIVATE GTest::gtest_main audio_engine playback_service deck_engine mixer_engine dsp_engine library_manager midi_engine lighting_engine)
 target_include_directories(unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/apps/desktop/include)

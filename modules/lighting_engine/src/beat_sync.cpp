@@ -1,0 +1,94 @@
+#include <ohs/lighting/beat_sync.hpp>
+
+#include <chrono>
+
+namespace ohs::lighting {
+namespace {
+
+using namespace std::chrono_literals;
+
+constexpr auto kPollInterval = 10ms;
+// Límite de beats disparados por iteración: un salto mayor (seek, bpm absurdo)
+// se resincroniza sin disparar en ráfaga.
+constexpr std::uint64_t kMaxBurst = 32;
+
+} // namespace
+
+BeatSync::BeatSync(PositionProvider position, PlayingProvider playing, BeatHandler on_beat)
+    : position_(std::move(position))
+    , playing_(std::move(playing))
+    , on_beat_(std::move(on_beat))
+{
+}
+
+BeatSync::~BeatSync()
+{
+    stop_.store(true, std::memory_order_relaxed);
+    if (thread_.joinable())
+        thread_.join();
+}
+
+void BeatSync::set_bpm(double bpm) noexcept
+{
+    bpm_.store(bpm, std::memory_order_relaxed);
+    if (bpm >= 30.0 && !thread_.joinable()) {
+        try {
+            thread_ = std::jthread([this] { run(); });
+        }
+        catch (...) {
+            // Sin hilo no hay beats; set_bpm es noexcept y no propaga.
+        }
+    }
+}
+
+double BeatSync::bpm() const noexcept
+{
+    return bpm_.load(std::memory_order_relaxed);
+}
+
+std::uint64_t BeatSync::beats_fired() const noexcept
+{
+    return beats_fired_.load(std::memory_order_relaxed);
+}
+
+void BeatSync::run()
+{
+    std::uint64_t last_beat = 0;
+    bool have_last = false;
+
+    while (!stop_.load(std::memory_order_relaxed)) {
+        std::this_thread::sleep_for(kPollInterval);
+        if (stop_.load(std::memory_order_relaxed))
+            break;
+
+        const double bpm = bpm_.load(std::memory_order_relaxed);
+        if (bpm < 30.0) {
+            have_last = false; // al reactivar, se resincroniza sin disparar
+            continue;
+        }
+
+        const double period = 60.0 / bpm;
+        const double position = position_ ? position_() : 0.0;
+        // beat_index = floor((position - offset) / period), con offset 0.
+        const std::uint64_t current =
+            position > 0.0 ? static_cast<std::uint64_t>(position / period) : 0;
+
+        const bool playing = playing_ ? playing_() : false;
+        if (!playing || !have_last) {
+            last_beat = current; // sincroniza sin disparar
+            have_last = true;
+            continue;
+        }
+
+        if (current > last_beat && current - last_beat <= kMaxBurst) {
+            for (std::uint64_t beat = last_beat + 1; beat <= current; ++beat) {
+                if (on_beat_)
+                    on_beat_(beat);
+                beats_fired_.fetch_add(1, std::memory_order_relaxed);
+            }
+        }
+        last_beat = current;
+    }
+}
+
+} // namespace ohs::lighting
