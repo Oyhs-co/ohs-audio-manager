@@ -8,6 +8,7 @@
 #include <ohs/audio/device_selection.hpp>
 #include <ohs/dsp/three_band_eq.hpp>
 #include <ohs/library/library_manager.hpp>
+#include <ohs/log/logger.hpp>
 #include <ohs/midi/midi_engine.hpp>
 #include <ohs/version.hpp>
 
@@ -20,6 +21,10 @@
 #include <thread>
 
 namespace {
+
+// Logger central de la aplicación (VS-05.5): asíncrono, visible desde cualquier
+// módulo del mismo ejecutable.
+ohs::log::Logger app_logger;
 
 // Panel de vista previa de la waveform del deck seleccionado (VS-03.5).
 // Dibuja pares [min,max] por cubo alrededor del eje central.
@@ -934,6 +939,7 @@ private:
         // Recuperación automática ante pérdida de dispositivo (VS-01.9), en hilo de UI.
         if (view.device_lost && !device_lost_handled_) {
             device_lost_handled_ = true;
+            app_logger.error("dispositivo de salida perdido; iniciando recuperación");
             wxMessageBox("Se perdió el dispositivo de salida; intentando recuperar...",
                          wxString(ohs::app_title()), wxOK | wxICON_WARNING);
             const wxString saved = config_.Read("audio/output_device_id", wxString());
@@ -1080,6 +1086,8 @@ public:
 
         const std::filesystem::path data_dir = wxStandardPaths::Get().GetUserDataDir().ToStdWstring();
         std::filesystem::create_directories(data_dir);
+        (void)app_logger.start(data_dir / "ohs-audio-manager.log");
+        app_logger.info("aplicación iniciada");
         library_ = std::make_unique<ohs::library::LibraryManager>(data_dir / "library.db");
 
         // Mapping MIDI persistente (VS-03.9): carga si existe, default si no.
@@ -1128,6 +1136,8 @@ public:
 
     int OnExit() override
     {
+        app_logger.info("aplicación apagada");
+        app_logger.stop();
         (void)engine_.shutdown();
         return wxApp::OnExit();
     }
