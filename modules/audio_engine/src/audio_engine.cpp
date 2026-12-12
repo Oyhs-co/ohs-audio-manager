@@ -61,23 +61,27 @@ struct EngineTelemetry
     std::atomic<float> cue_level_left{0.0F};
     std::atomic<float> cue_level_right{0.0F};
     std::atomic<bool> device_lost{false};
-    // Bus cue preasignado (VS-02.7): sin salida física; cubre periodos de hasta 8192 frames.
+    // Bus cue preasignado (VS-02.7): sin salida física; capacidad de un tramo
+    // (8192 frames) y se reutiliza en cada tramo del bloque (VS-06.2).
     static constexpr size_t kCueFrames = 8192;
     std::vector<float> cue_buffer = std::vector<float>(kCueFrames * 2, 0.0F);
 };
 
-// Callback de audio (§6.1): mezcla de buses master+cue, solo atómicos y copia.
+// Callback de audio (§6.1): mezcla de buses master+cue y limitador, solo
+// atómicos y copia. El bloque se procesa en tramos acotados al bus cue
+// preasignado (VS-06.2): un bloque mayor que kCueFrames se renderiza y limita
+// entero por segmentos, sin dejar salida sin inicializar.
 void playback_data_callback(ma_device* device, void* output, const void* /*input*/, ma_uint32 frame_count)
 {
     auto* telemetry = static_cast<EngineTelemetry*>(device->pUserData);
-    const size_t frames = std::min<size_t>(frame_count, EngineTelemetry::kCueFrames);
-    const auto peaks = telemetry->mixer.render(telemetry->master_gain.load(std::memory_order_relaxed),
-                                               static_cast<float*>(output), telemetry->cue_buffer.data(),
-                                               frames, device->playback.channels);
-    auto* samples = static_cast<float*>(output);
-    for (ma_uint32 i = 0; i < frame_count * device->playback.channels; ++i) {
-        samples[i] = telemetry->limiter.process(samples[i], i % device->playback.channels);
-    }
+    const float master_gain = telemetry->master_gain.load(std::memory_order_relaxed);
+    const auto render_segment = [&](float* master, float* cue, size_t frames) {
+        return telemetry->mixer.render(master_gain, master, cue, frames, device->playback.channels);
+    };
+    const auto peaks = render_buses_segmented(render_segment, &telemetry->limiter,
+                                              static_cast<float*>(output), telemetry->cue_buffer.data(),
+                                              frame_count, device->playback.channels,
+                                              EngineTelemetry::kCueFrames);
     telemetry->level_left.store(peaks.master.left, std::memory_order_relaxed);
     telemetry->level_right.store(peaks.master.right, std::memory_order_relaxed);
     telemetry->cue_level_left.store(peaks.cue.left, std::memory_order_relaxed);
