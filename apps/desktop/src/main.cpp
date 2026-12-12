@@ -11,6 +11,7 @@
 #include <ohs/midi/midi_engine.hpp>
 #include <ohs/version.hpp>
 
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -239,6 +240,12 @@ public:
         cue_checkbox_->SetValue(service_.channel_cue(SelectedDeck()));
         cue_checkbox_->Bind(wxEVT_CHECKBOX, [this](auto&) { OnCueChanged(); });
         sizer->Add(cue_checkbox_, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+
+        // MIDI (VS-03.8): los comandos llegan desde el hilo de RtMidi y se
+        // ejecutan en el hilo de UI vía CallAfter.
+        midi_.start_capture([this](const ohs::midi::MidiCommand& command) {
+            CallAfter([this, command] { ExecuteMidiCommand(command); });
+        });
 
         // Limitador de seguridad del master (VS-02.8): on por defecto, techo fijo.
         limiter_checkbox_ = new wxCheckBox(panel, wxID_ANY, "Limitador de seguridad (master)");
@@ -690,6 +697,33 @@ private:
         }
         OnPlaylistSelected();
         playlist_contents_->SetSelection(index + delta);
+    }
+
+    // VS-03.8: ejecución de comandos MIDI (ya en hilo de UI).
+    void ExecuteMidiCommand(const ohs::midi::MidiCommand& command)
+    {
+        switch (command.type) {
+        case ohs::midi::MidiCommandType::play_pause_deck: {
+            const auto status = service_.snapshot(static_cast<int>(command.deck_index)).status;
+            if (status == ohs::audio::PlaybackStatus::playing) {
+                (void)service_.pause(static_cast<int>(command.deck_index));
+            } else if (status == ohs::audio::PlaybackStatus::paused) {
+                (void)service_.resume(static_cast<int>(command.deck_index));
+            } else {
+                (void)service_.play(static_cast<int>(command.deck_index));
+            }
+            break;
+        }
+        case ohs::midi::MidiCommandType::fader:
+            service_.set_channel_gain(static_cast<int>(command.deck_index), command.value);
+            break;
+        case ohs::midi::MidiCommandType::crossfader:
+            service_.set_crossfader(command.value);
+            break;
+        case ohs::midi::MidiCommandType::master_volume:
+            service_.set_volume(command.value);
+            break;
+        }
     }
 
     void OnLimiterChanged()
