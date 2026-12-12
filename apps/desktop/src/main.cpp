@@ -65,6 +65,14 @@ public:
 
         sizer->Add(device_list_, 1, wxEXPAND | wxALL, 8);
         sizer->Add(new wxStaticText(panel, wxID_ANY, "Biblioteca:"), 0, wxLEFT | wxRIGHT, 8);
+
+        // Búsqueda en vivo (VS-03.2): filtra la lista por título en cada pulsación.
+        auto* search_row = new wxBoxSizer(wxHORIZONTAL);
+        search_row->Add(new wxStaticText(panel, wxID_ANY, "Buscar:"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
+        search_box_ = new wxTextCtrl(panel, wxID_ANY, wxString());
+        search_box_->Bind(wxEVT_TEXT, [this](auto&) { RefreshLibrary(search_box_->GetValue().ToStdString()); });
+        search_row->Add(search_box_, 1, wxALIGN_CENTRE_VERTICAL);
+        sizer->Add(search_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
         sizer->Add(library_list_, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
         sizer->Add(buttons, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
@@ -143,7 +151,7 @@ public:
         panel->SetSizer(sizer);
 
         RefreshDevices();
-        RefreshLibrary();
+        RefreshLibrary("");
         UpdateDeviceStatus(selection_fell_back);
 
         // Telemetría: sondeo de atómicos cada 50 ms (VS-01.8).
@@ -358,14 +366,14 @@ private:
                          wxString(ohs::app_title()), wxOK | wxICON_ERROR);
             return;
         }
-        RefreshLibrary();
+        RefreshLibrary(search_box_ != nullptr ? search_box_->GetValue().ToStdString() : "");
         status_->SetLabel(wxString::Format("Importadas %d pistas nuevas.", *result));
     }
 
-    void RefreshLibrary()
+    void RefreshLibrary(const std::string& query)
     {
         library_list_->Clear();
-        auto tracks = library_.list();
+        auto tracks = library_.search(query);
         if (!tracks.has_value()) {
             return;
         }
@@ -489,6 +497,7 @@ private:
     wxFileConfig& config_;
     wxListBox* device_list_ = nullptr;
     wxListBox* library_list_ = nullptr;
+    wxTextCtrl* search_box_ = nullptr;
     wxButton* play_button_ = nullptr;
     wxButton* pause_button_ = nullptr;
     wxButton* stop_button_ = nullptr;

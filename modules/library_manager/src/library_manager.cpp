@@ -153,16 +153,34 @@ std::expected<int, LibraryError> LibraryManager::import(const std::vector<std::f
 
 std::expected<std::vector<LibraryTrack>, LibraryError> LibraryManager::list() const
 {
+    return search("");
+}
+
+std::expected<std::vector<LibraryTrack>, LibraryError>
+LibraryManager::search(const std::string& query) const
+{
     if (db_ == nullptr) {
         return std::unexpected(LibraryError::cannot_open);
     }
     std::vector<LibraryTrack> tracks;
     sqlite3_stmt* statement = nullptr;
+    // LIKE en SQLite es case-insensitive solo para ASCII (límite documentado).
+    // Los comodines del usuario se escapan para que busquen literalmente.
     constexpr const char* kSelect =
-        "SELECT id,path,title,duration_seconds,sample_rate,channels,added_at FROM tracks ORDER BY title";
+        "SELECT id,path,title,duration_seconds,sample_rate,channels,added_at FROM tracks"
+        " WHERE title LIKE ? ESCAPE '\\' ORDER BY title";
     if (sqlite3_prepare_v2(db_, kSelect, -1, &statement, nullptr) != SQLITE_OK) {
         return std::unexpected(LibraryError::query_failed);
     }
+    std::string pattern = "%";
+    for (const char character : query) {
+        if (character == '%' || character == '_' || character == '\\') {
+            pattern.push_back('\\');
+        }
+        pattern.push_back(character);
+    }
+    pattern.push_back('%');
+    sqlite3_bind_text(statement, 1, pattern.c_str(), -1, SQLITE_TRANSIENT);
     while (sqlite3_step(statement) == SQLITE_ROW) {
         LibraryTrack track;
         track.id = sqlite3_column_int64(statement, 0);

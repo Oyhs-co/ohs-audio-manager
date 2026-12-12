@@ -101,6 +101,47 @@ TEST(LibraryManager, PersistsAcrossReopen)
     std::filesystem::remove(path);
 }
 
+TEST(LibraryManager, SearchFiltersByTitleSubstring)
+{
+    DbHarness h;
+    const auto files = write_two_tones(); // ohs_lib_a, ohs_lib_b
+    ASSERT_TRUE(h.manager->import(files).has_value());
+
+    const auto all = h.manager->search("");
+    ASSERT_TRUE(all.has_value());
+    EXPECT_EQ(all->size(), 2u); // consulta vacía = todo
+
+    const auto by_lower = h.manager->search("lib_a");
+    ASSERT_TRUE(by_lower.has_value());
+    ASSERT_EQ(by_lower->size(), 1u);
+    EXPECT_EQ((*by_lower)[0].title, "ohs_lib_a");
+
+    const auto by_upper = h.manager->search("LIB_A"); // insensible a mayúsculas
+    ASSERT_TRUE(by_upper.has_value());
+    EXPECT_EQ(by_upper->size(), 1u);
+
+    const auto none = h.manager->search("zzz");
+    ASSERT_TRUE(none.has_value());
+    EXPECT_TRUE(none->empty());
+}
+
+TEST(LibraryManager, SearchEscapesLikeWildcards)
+{
+    DbHarness h;
+    const auto file = ohs::test::write_fixture("ohs_lib_100.wav", ohs::test::make_wav_bytes(8000));
+    ASSERT_TRUE(h.manager->import({file}).has_value());
+    std::filesystem::remove(file);
+
+    // "%" del usuario busca literalmente, no casar con todo.
+    const auto wildcard = h.manager->search("100%");
+    ASSERT_TRUE(wildcard.has_value());
+    EXPECT_TRUE(wildcard->empty());
+
+    const auto literal = h.manager->search("ohs_lib_100");
+    ASSERT_TRUE(literal.has_value());
+    EXPECT_EQ(literal->size(), 1u);
+}
+
 TEST(LibraryManager, UnreadableFilesAreSkipped)
 {
     DbHarness h;
@@ -110,5 +151,6 @@ TEST(LibraryManager, UnreadableFilesAreSkipped)
     ASSERT_TRUE(imported.has_value());
     EXPECT_EQ(*imported, 0);
 }
+
 
 

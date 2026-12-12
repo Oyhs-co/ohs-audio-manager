@@ -48,7 +48,13 @@ public:
     [[nodiscard]] std::expected<int, LibraryError>
     import(const std::vector<std::filesystem::path>& files);
 
+    // Listado completo ordenado por título.
     [[nodiscard]] std::expected<std::vector<LibraryTrack>, LibraryError> list() const;
+
+    // Búsqueda por subcadena del título, insensible a mayúsculas (VS-03.2).
+    // Los comodines LIKE del usuario (% _) se escapan. Consulta vacía = todo.
+    [[nodiscard]] std::expected<std::vector<LibraryTrack>, LibraryError>
+    search(const std::string& query) const;
 
 private:
     [[nodiscard]] std::expected<int, LibraryError> schema_version() const;
