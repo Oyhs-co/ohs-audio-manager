@@ -1,8 +1,10 @@
 #include <wx/dcbuffer.h>
 #include <wx/fileconf.h>
+#include <wx/spinctrl.h>
 #include <wx/stdpaths.h>
 #include <wx/wx.h>
 
+#include <ohs/app/lighting_service.hpp>
 #include <ohs/app/playback_service.hpp>
 #include <ohs/audio/audio_engine.hpp>
 #include <ohs/audio/device_selection.hpp>
@@ -75,12 +77,358 @@ private:
     std::vector<float> buckets_; // pares [min,max]
 };
 
+// VS-06.5: panel provisional de iluminación (VS-09.1 lo reemplazará por el
+// definitivo). Solo habla con la fachada de aplicación; sin sockets ni audio aquí.
+class LightingPanel final : public wxPanel
+{
+public:
+    LightingPanel(wxWindow* parent, ohs::app::LightingService& service, wxFileConfig& config)
+        : wxPanel(parent, wxID_ANY)
+        , service_(service)
+        , config_(config)
+    {
+        auto* root = new wxBoxSizer(wxVERTICAL);
+        root->Add(new wxStaticText(this, wxID_ANY, "Iluminación (panel provisional):"), 0, wxBOTTOM, 4);
+
+        auto* columns = new wxBoxSizer(wxHORIZONTAL);
+
+        auto* fixtures_column = new wxBoxSizer(wxVERTICAL);
+        fixtures_column->Add(new wxStaticText(this, wxID_ANY, "Fixtures:"), 0, wxBOTTOM, 2);
+        fixture_list_ = new wxListBox(this, wxID_ANY);
+        fixtures_column->Add(fixture_list_, 1, wxEXPAND | wxBOTTOM, 4);
+        auto* new_fixture_button = new wxButton(this, wxID_ANY, "Nuevo fixture...");
+        auto* delete_fixture_button = new wxButton(this, wxID_ANY, "Eliminar fixture");
+        new_fixture_button->Bind(wxEVT_BUTTON, [this](auto&) { OnCreateFixture(); });
+        delete_fixture_button->Bind(wxEVT_BUTTON, [this](auto&) { OnDeleteFixture(); });
+        auto* fixture_buttons = new wxBoxSizer(wxHORIZONTAL);
+        fixture_buttons->Add(new_fixture_button, 0, wxRIGHT, 8);
+        fixture_buttons->Add(delete_fixture_button, 0);
+        fixtures_column->Add(fixture_buttons, 0, wxALIGN_RIGHT);
+        columns->Add(fixtures_column, 1, wxEXPAND | wxRIGHT, 12);
+
+        auto* scenes_column = new wxBoxSizer(wxVERTICAL);
+        scenes_column->Add(new wxStaticText(this, wxID_ANY, "Escenas:"), 0, wxBOTTOM, 2);
+        scene_list_ = new wxListBox(this, wxID_ANY);
+        scenes_column->Add(scene_list_, 1, wxEXPAND | wxBOTTOM, 4);
+        auto* new_scene_button = new wxButton(this, wxID_ANY, "Nueva escena...");
+        auto* delete_scene_button = new wxButton(this, wxID_ANY, "Eliminar escena");
+        auto* assign_button = new wxButton(this, wxID_ANY, "Asignar canales");
+        new_scene_button->Bind(wxEVT_BUTTON, [this](auto&) { OnCreateScene(); });
+        delete_scene_button->Bind(wxEVT_BUTTON, [this](auto&) { OnDeleteScene(); });
+        assign_button->Bind(wxEVT_BUTTON, [this](auto&) { OnAssignChannels(); });
+        auto* scene_buttons = new wxBoxSizer(wxHORIZONTAL);
+        scene_buttons->Add(new_scene_button, 0, wxRIGHT, 8);
+        scene_buttons->Add(delete_scene_button, 0, wxRIGHT, 8);
+        scene_buttons->Add(assign_button, 0);
+        scenes_column->Add(scene_buttons, 0, wxALIGN_RIGHT);
+        columns->Add(scenes_column, 1, wxEXPAND);
+        root->Add(columns, 1, wxEXPAND | wxBOTTOM, 8);
+
+        // Secuencia: todas las escenas en orden alfabético, duración fija por paso.
+        auto* sequence_row = new wxBoxSizer(wxHORIZONTAL);
+        sequence_row->Add(new wxStaticText(this, wxID_ANY, "Duración de paso (ms):"), 0,
+                          wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
+        step_duration_ = new wxSpinCtrl(this, wxID_ANY, wxString(), wxDefaultPosition, wxDefaultSize,
+                                        wxSP_ARROW_KEYS, 100, 60000, 1000);
+        sequence_row->Add(step_duration_, 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 12);
+        auto* start_sequence_button = new wxButton(this, wxID_ANY, "Iniciar secuencia");
+        auto* stop_sequence_button = new wxButton(this, wxID_ANY, "Detener secuencia");
+        start_sequence_button->Bind(wxEVT_BUTTON, [this](auto&) { OnStartSequence(); });
+        stop_sequence_button->Bind(wxEVT_BUTTON, [this](auto&) { OnStopSequence(); });
+        sequence_row->Add(start_sequence_button, 0, wxRIGHT, 8);
+        sequence_row->Add(stop_sequence_button, 0);
+        root->Add(sequence_row, 0, wxEXPAND | wxBOTTOM, 8);
+
+        auto* sacn_row = new wxBoxSizer(wxHORIZONTAL);
+        sacn_row->Add(new wxStaticText(this, wxID_ANY, "sACN host:"), 0,
+                      wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
+        host_ctrl_ = new wxTextCtrl(this, wxID_ANY, wxString::FromUTF8(service_.destination_host()));
+        sacn_row->Add(host_ctrl_, 1, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 8);
+        sacn_row->Add(new wxStaticText(this, wxID_ANY, "Puerto:"), 0,
+                      wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
+        port_ctrl_ = new wxSpinCtrl(this, wxID_ANY, wxString(), wxDefaultPosition, wxDefaultSize,
+                                    wxSP_ARROW_KEYS, 1, 65535,
+                                    static_cast<int>(service_.destination_port()));
+        sacn_row->Add(port_ctrl_, 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 12);
+        auto* test_button = new wxButton(this, wxID_ANY, "Probar envío");
+        test_button->Bind(wxEVT_BUTTON, [this](auto&) { OnTestSend(); });
+        sacn_row->Add(test_button, 0, wxALIGN_CENTRE_VERTICAL);
+        root->Add(sacn_row, 0, wxEXPAND | wxBOTTOM, 8);
+
+        status_ = new wxStaticText(this, wxID_ANY, wxString());
+        root->Add(status_, 0, wxEXPAND);
+        SetSizer(root);
+
+        RefreshFixtures();
+        RefreshScenes();
+    }
+
+private:
+    void RefreshFixtures()
+    {
+        fixture_list_->Clear();
+        fixture_ids_.clear();
+        auto fixtures = service_.list_fixtures();
+        if (!fixtures.has_value()) {
+            SetStatus(wxString("No se pudieron listar los fixtures: ") + ErrorText(fixtures.error()));
+            return;
+        }
+        for (const auto& fixture : *fixtures) {
+            fixture_list_->Append(wxString::Format(
+                "%s  [%s]  universo %d, dirección %d, %d canal(es)",
+                wxString::FromUTF8(fixture.name),
+                fixture.type == ohs::lighting::FixtureType::rgb ? "RGB" : "Dimmer",
+                fixture.universe, fixture.address, fixture.channel_count));
+            fixture_ids_.push_back(fixture.id);
+        }
+    }
+
+    void RefreshScenes()
+    {
+        scene_list_->Clear();
+        scene_ids_.clear();
+        auto scenes = service_.list_scenes();
+        if (!scenes.has_value()) {
+            SetStatus(wxString("No se pudieron listar las escenas: ") + ErrorText(scenes.error()));
+            return;
+        }
+        for (const auto& scene : *scenes) {
+            scene_list_->Append(wxString::FromUTF8(scene.name));
+            scene_ids_.push_back(scene.id);
+        }
+    }
+
+    [[nodiscard]] std::optional<std::int64_t> SelectedFixtureId() const
+    {
+        const int index = fixture_list_->GetSelection();
+        if (index == wxNOT_FOUND || index >= static_cast<int>(fixture_ids_.size())) {
+            return std::nullopt;
+        }
+        return fixture_ids_[static_cast<size_t>(index)];
+    }
+
+    [[nodiscard]] std::optional<std::int64_t> SelectedSceneId() const
+    {
+        const int index = scene_list_->GetSelection();
+        if (index == wxNOT_FOUND || index >= static_cast<int>(scene_ids_.size())) {
+            return std::nullopt;
+        }
+        return scene_ids_[static_cast<size_t>(index)];
+    }
+
+    void OnCreateFixture()
+    {
+        wxDialog dialog(this, wxID_ANY, "Nuevo fixture");
+        auto* sizer = new wxBoxSizer(wxVERTICAL);
+        auto* grid = new wxFlexGridSizer(2, 8, 8);
+        grid->AddGrowableCol(1);
+        grid->Add(new wxStaticText(&dialog, wxID_ANY, "Nombre:"), 0, wxALIGN_CENTRE_VERTICAL);
+        auto* name = new wxTextCtrl(&dialog, wxID_ANY);
+        grid->Add(name, 1, wxEXPAND);
+        grid->Add(new wxStaticText(&dialog, wxID_ANY, "Tipo:"), 0, wxALIGN_CENTRE_VERTICAL);
+        const wxString types[] = {"Dimmer", "RGB"};
+        auto* type = new wxRadioBox(&dialog, wxID_ANY, wxString(), wxDefaultPosition, wxDefaultSize,
+                                    2, types, 1, wxRA_SPECIFY_COLS);
+        grid->Add(type, 0, wxEXPAND);
+        grid->Add(new wxStaticText(&dialog, wxID_ANY, "Universo (1-63999):"), 0,
+                  wxALIGN_CENTRE_VERTICAL);
+        auto* universe = new wxSpinCtrl(&dialog, wxID_ANY, wxString(), wxDefaultPosition,
+                                        wxDefaultSize, wxSP_ARROW_KEYS, 1, 63999, 1);
+        grid->Add(universe, 0);
+        grid->Add(new wxStaticText(&dialog, wxID_ANY, "Dirección (1-512):"), 0,
+                  wxALIGN_CENTRE_VERTICAL);
+        auto* address = new wxSpinCtrl(&dialog, wxID_ANY, wxString(), wxDefaultPosition,
+                                       wxDefaultSize, wxSP_ARROW_KEYS, 1, 512, 1);
+        grid->Add(address, 0);
+        grid->Add(new wxStaticText(&dialog, wxID_ANY, "Canales (1-512):"), 0, wxALIGN_CENTRE_VERTICAL);
+        auto* channels = new wxSpinCtrl(&dialog, wxID_ANY, wxString(), wxDefaultPosition,
+                                        wxDefaultSize, wxSP_ARROW_KEYS, 1, 512, 1);
+        grid->Add(channels, 0);
+        sizer->Add(grid, 0, wxEXPAND | wxALL, 8);
+        sizer->Add(dialog.CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxALIGN_RIGHT | wxALL, 8);
+        dialog.SetSizer(sizer);
+        sizer->Fit(&dialog);
+        if (dialog.ShowModal() != wxID_OK || name->GetValue().empty()) {
+            return;
+        }
+
+        ohs::lighting::Fixture fixture;
+        fixture.name = name->GetValue().ToStdString();
+        fixture.type =
+            type->GetSelection() == 1 ? ohs::lighting::FixtureType::rgb : ohs::lighting::FixtureType::dimmer;
+        fixture.universe = static_cast<std::uint16_t>(universe->GetValue());
+        fixture.address = static_cast<std::uint16_t>(address->GetValue());
+        fixture.channel_count = static_cast<std::uint16_t>(channels->GetValue());
+        if (auto result = service_.create_fixture(fixture); !result.has_value()) {
+            SetStatus(wxString("No se pudo crear el fixture: ") + ErrorText(result.error()));
+            return;
+        }
+        RefreshFixtures();
+    }
+
+    void OnDeleteFixture()
+    {
+        const auto id = SelectedFixtureId();
+        if (!id.has_value()) {
+            return;
+        }
+        if (wxMessageBox("¿Eliminar el fixture seleccionado?", wxString(ohs::app_title()),
+                         wxYES_NO | wxICON_QUESTION)
+            != wxYES) {
+            return;
+        }
+        if (auto result = service_.delete_fixture(*id); !result.has_value()) {
+            SetStatus(wxString("No se pudo eliminar el fixture: ") + ErrorText(result.error()));
+            return;
+        }
+        RefreshFixtures();
+    }
+
+    void OnCreateScene()
+    {
+        wxTextEntryDialog dialog(this, "Nombre de la escena:", "Nueva escena");
+        if (dialog.ShowModal() != wxID_OK || dialog.GetValue().empty()) {
+            return;
+        }
+        if (auto result = service_.create_scene(dialog.GetValue().ToStdString()); !result.has_value()) {
+            SetStatus(wxString("No se pudo crear la escena: ") + ErrorText(result.error()));
+            return;
+        }
+        RefreshScenes();
+    }
+
+    void OnDeleteScene()
+    {
+        const auto id = SelectedSceneId();
+        if (!id.has_value()) {
+            return;
+        }
+        if (wxMessageBox("¿Eliminar la escena seleccionada?", wxString(ohs::app_title()),
+                         wxYES_NO | wxICON_QUESTION)
+            != wxYES) {
+            return;
+        }
+        if (auto result = service_.delete_scene(*id); !result.has_value()) {
+            SetStatus(wxString("No se pudo eliminar la escena: ") + ErrorText(result.error()));
+            return;
+        }
+        RefreshScenes();
+    }
+
+    // Captura por defecto: un canal por cada canal DMX de cada fixture con valor
+    // fijo 255 (reemplaza el contenido previo de la escena).
+    void OnAssignChannels()
+    {
+        const auto scene_id = SelectedSceneId();
+        if (!scene_id.has_value()) {
+            SetStatus("Selecciona una escena para asignar canales.");
+            return;
+        }
+        auto result = service_.assign_fixture_channels(*scene_id, 255);
+        if (!result.has_value()) {
+            SetStatus(wxString("No se pudieron asignar los canales: ") + ErrorText(result.error()));
+            return;
+        }
+        SetStatus(wxString::Format("Escena actualizada: %d canal(es) de fixtures con valor 255.", *result));
+    }
+
+    void OnStartSequence()
+    {
+        ApplyDestination();
+        if (!service_.start_sequence(step_duration_->GetValue(), 0)) {
+            SetStatus("No se pudo iniciar la secuencia (crea escenas o detén la actual).");
+            return;
+        }
+        SetStatus("Secuencia en marcha: todas las escenas, en bucle.");
+    }
+
+    void OnStopSequence()
+    {
+        service_.stop_sequence();
+        SetStatus("Secuencia detenida.");
+    }
+
+    void OnTestSend()
+    {
+        // La secuencia y el envío de prueba competirían por el emisor (VS-06.4).
+        if (service_.sequence_running()) {
+            SetStatus("Detén la secuencia antes de probar el envío.");
+            return;
+        }
+        const auto scene_id = SelectedSceneId();
+        if (!scene_id.has_value()) {
+            SetStatus("Selecciona una escena para probar el envío.");
+            return;
+        }
+        ApplyDestination();
+        auto result = service_.apply_scene_now(*scene_id);
+        if (!result.has_value()) {
+            SetStatus(wxString("No se pudo aplicar la escena: ") + ErrorText(result.error()));
+            return;
+        }
+        if (result->universes_failed > 0) {
+            SetStatus(wxString::Format("Escena aplicada con fallos: %d/%d universos fallaron al enviarse.",
+                                       result->universes_failed,
+                                       result->universes_sent + result->universes_failed));
+            return;
+        }
+        SetStatus(wxString::Format("Escena aplicada: %d universo(s) enviados a %s:%d.",
+                                   result->universes_sent, host_ctrl_->GetValue(),
+                                   port_ctrl_->GetValue()));
+    }
+
+    // Lee host/puerto de la UI, los aplica al servicio y los persiste.
+    void ApplyDestination()
+    {
+        const std::string host = host_ctrl_->GetValue().ToStdString();
+        const auto port = static_cast<std::uint16_t>(port_ctrl_->GetValue());
+        service_.set_destination(host, port);
+        config_.Write("lighting/sacn_host", wxString(host));
+        config_.Write("lighting/sacn_port", port_ctrl_->GetValue());
+        config_.Flush();
+    }
+
+    void SetStatus(const wxString& text)
+    {
+        status_->SetLabel(text);
+    }
+
+    [[nodiscard]] static const char* ErrorText(ohs::lighting::LightingError error)
+    {
+        switch (error) {
+        case ohs::lighting::LightingError::cannot_open:
+            return "no se pudo abrir la base de datos de iluminación";
+        case ohs::lighting::LightingError::query_failed:
+            return "error de base de datos";
+        case ohs::lighting::LightingError::invalid_fixture:
+            return "datos del fixture inválidos (revisa universo, dirección y canales)";
+        case ohs::lighting::LightingError::duplicate_name:
+            return "ya existe un elemento con ese nombre";
+        case ohs::lighting::LightingError::not_found:
+            return "no se encontró el elemento";
+        }
+        return "error desconocido";
+    }
+
+    ohs::app::LightingService& service_;
+    wxFileConfig& config_;
+    wxListBox* fixture_list_ = nullptr;
+    wxListBox* scene_list_ = nullptr;
+    wxSpinCtrl* step_duration_ = nullptr;
+    wxTextCtrl* host_ctrl_ = nullptr;
+    wxSpinCtrl* port_ctrl_ = nullptr;
+    wxStaticText* status_ = nullptr;
+    std::vector<std::int64_t> fixture_ids_;
+    std::vector<std::int64_t> scene_ids_;
+};
+
 class Frame final : public wxFrame
 {
 public:
     Frame(ohs::audio::AudioEngine& engine, ohs::app::PlaybackService& service,
           ohs::library::LibraryManager& library, ohs::midi::MidiEngine& midi,
-          std::filesystem::path mapping_path, wxFileConfig& config, bool selection_fell_back)
+          std::filesystem::path mapping_path, wxFileConfig& config, bool selection_fell_back,
+          ohs::app::LightingService& lighting)
         : wxFrame(nullptr, wxID_ANY, wxString(ohs::app_title()))
         , engine_(engine)
         , service_(service)
@@ -88,6 +436,7 @@ public:
         , midi_(midi)
         , mapping_path_(std::move(mapping_path))
         , config_(config)
+        , lighting_(lighting)
     {
         auto* panel = new wxPanel(this);
         main_sizer_ = new wxBoxSizer(wxVERTICAL);
@@ -284,6 +633,11 @@ public:
         main_sizer_->Add(new wxStaticText(panel, wxID_ANY, "Cues del deck seleccionado:"), 0, wxLEFT | wxRIGHT, 8);
         cue_list_ = new wxListBox(panel, wxID_ANY);
         main_sizer_->Add(cue_list_, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+
+        // VS-06.5: panel provisional de iluminación; se añade al final del sizer
+        // para no desplazar los índices que usa ApplyEventMode.
+        lighting_panel_ = new LightingPanel(panel, lighting_, config_);
+        main_sizer_->Add(lighting_panel_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
         main_sizer_->Add(status_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
         panel->SetSizer(main_sizer_);
@@ -1029,6 +1383,7 @@ private:
     ohs::midi::MidiEngine& midi_;
     std::filesystem::path mapping_path_;
     wxFileConfig& config_;
+    ohs::app::LightingService& lighting_;
     wxListBox* device_list_ = nullptr;
     wxListBox* library_list_ = nullptr;
     wxTextCtrl* search_box_ = nullptr;
@@ -1054,6 +1409,7 @@ private:
     wxListBox* cue_list_ = nullptr;
     std::optional<std::int64_t> cue_track_id_;
     WaveformPanel* waveform_panel_ = nullptr;
+    LightingPanel* lighting_panel_ = nullptr;
     std::array<std::optional<std::vector<float>>, 2> deck_waveforms_;
     wxGauge* level_left_gauge_ = nullptr;
     wxGauge* level_right_gauge_ = nullptr;
@@ -1089,6 +1445,13 @@ public:
         (void)app_logger.start(data_dir / "ohs-audio-manager.log");
         app_logger.info("aplicación iniciada");
         library_ = std::make_unique<ohs::library::LibraryManager>(data_dir / "library.db");
+
+        // VS-06.5: iluminación sobre la MISMA library.db (segunda conexión; las
+        // tablas de iluminación son propias e independientes). Destino sACN persistido.
+        lighting_ = std::make_unique<ohs::app::LightingService>(
+            data_dir / "library.db",
+            config_->Read("lighting/sacn_host", wxString("127.0.0.1")).ToStdString(),
+            static_cast<std::uint16_t>(config_->Read("lighting/sacn_port", 5568)));
 
         // Mapping MIDI persistente (VS-03.9): carga si existe, default si no.
         mapping_path_ = data_dir / "midi_mapping.json";
@@ -1129,7 +1492,7 @@ public:
         }
 
         auto* frame = new Frame(engine_, service_, *library_, midi_, mapping_path_, *config_,
-                                selection_fell_back);
+                                selection_fell_back, *lighting_);
         frame->Show(true);
         return true;
     }
@@ -1146,6 +1509,7 @@ private:
     ohs::audio::AudioEngine engine_;
     ohs::app::PlaybackService service_{engine_};
     std::unique_ptr<ohs::library::LibraryManager> library_;
+    std::unique_ptr<ohs::app::LightingService> lighting_;
     ohs::midi::MidiEngine midi_;
     std::filesystem::path mapping_path_;
     std::unique_ptr<wxFileConfig> config_;

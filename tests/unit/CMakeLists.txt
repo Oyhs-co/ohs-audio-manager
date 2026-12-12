@@ -24,8 +24,9 @@ add_executable(unit_tests
     profile_test.cpp
     logger_test.cpp
     event_manager_test.cpp
+    lighting_service_test.cpp
 )
-target_link_libraries(unit_tests PRIVATE GTest::gtest_main audio_engine playback_service deck_engine mixer_engine dsp_engine library_manager midi_engine lighting_engine logging event_manager)
+target_link_libraries(unit_tests PRIVATE GTest::gtest_main audio_engine playback_service lighting_service deck_engine mixer_engine dsp_engine library_manager midi_engine lighting_engine logging event_manager)
 target_include_directories(unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/apps/desktop/include)
 
 include(GoogleTest)
