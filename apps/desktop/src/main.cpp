@@ -8,6 +8,7 @@
 #include <ohs/audio/device_selection.hpp>
 #include <ohs/dsp/three_band_eq.hpp>
 #include <ohs/library/library_manager.hpp>
+#include <ohs/midi/midi_engine.hpp>
 #include <ohs/version.hpp>
 
 #include <algorithm>
@@ -72,11 +73,13 @@ class Frame final : public wxFrame
 {
 public:
     Frame(ohs::audio::AudioEngine& engine, ohs::app::PlaybackService& service,
-          ohs::library::LibraryManager& library, wxFileConfig& config, bool selection_fell_back)
+          ohs::library::LibraryManager& library, ohs::midi::MidiEngine& midi, wxFileConfig& config,
+          bool selection_fell_back)
         : wxFrame(nullptr, wxID_ANY, wxString(ohs::app_title()))
         , engine_(engine)
         , service_(service)
         , library_(library)
+        , midi_(midi)
         , config_(config)
     {
         auto* panel = new wxPanel(this);
@@ -288,6 +291,18 @@ private:
                 label += "  (predeterminado)";
             }
             device_list_->Append(label);
+        }
+
+        // Dispositivos MIDI (VS-03.7): informativos, no seleccionables como salida de audio.
+        if (auto inputs = midi_.input_devices(); inputs.has_value()) {
+            for (const auto& name : *inputs) {
+                device_list_->Append("[Entrada MIDI] " + wxString::FromUTF8(name));
+            }
+        }
+        if (auto outputs = midi_.output_devices(); outputs.has_value()) {
+            for (const auto& name : *outputs) {
+                device_list_->Append("[Salida MIDI] " + wxString::FromUTF8(name));
+            }
         }
     }
 
@@ -904,6 +919,7 @@ private:
     ohs::audio::AudioEngine& engine_;
     ohs::app::PlaybackService& service_;
     ohs::library::LibraryManager& library_;
+    ohs::midi::MidiEngine& midi_;
     wxFileConfig& config_;
     wxListBox* device_list_ = nullptr;
     wxListBox* library_list_ = nullptr;
@@ -989,7 +1005,7 @@ public:
             }
         }
 
-        auto* frame = new Frame(engine_, service_, *library_, *config_, selection_fell_back);
+        auto* frame = new Frame(engine_, service_, *library_, midi_, *config_, selection_fell_back);
         frame->Show(true);
         return true;
     }
@@ -1004,6 +1020,7 @@ private:
     ohs::audio::AudioEngine engine_;
     ohs::app::PlaybackService service_{engine_};
     std::unique_ptr<ohs::library::LibraryManager> library_;
+    ohs::midi::MidiEngine midi_;
     std::unique_ptr<wxFileConfig> config_;
 };
 

@@ -49,6 +49,17 @@ Estado: inventario inicial (VS-00.4). Auditoría completa con ScanCode Toolkit p
 - **Redistribución:** sin obligaciones (dominio público).
 - **Nota de uso:** solo se accede desde hilos de UI/worker; jamás desde el callback de audio (§10).
 
+## RtMidi
+
+- **Nombre y versión exacta:** RtMidi 6.1.0 (tag `6.1.0`, release 2026-10-15)
+- **URL del proyecto original:** https://github.com/thestk/rtmidi
+- **Identificador SPDX:** `MIT`
+- **Licencia y texto aplicable:** MIT. Texto en `LICENSE` del repositorio de RtMidi.
+- **Modificaciones locales:** ninguna (consumido por tag, sin parches).
+- **Dependencias transitivas relevantes:** ninguna (WinMM en Windows, ALSA/JACK opcionales en Linux).
+- **Forma de integración:** CMake FetchContent, estática; enumeración de dispositivos (VS-03.7). Nota: RtMidi 6.1 activa `BUILD_SHARED_LIBS` en su CMakeLists — el proyecto fuerza estático globalmente.
+- **Redistribución:** incluir el aviso de copyright MIT con las distribuciones.
+
 ## Toolchains y herramientas de build
 
 CMake, MSVC, GCC y Ninja se usan solo para compilar; no se redistribuyen con la aplicación. Sus licencias no generan obligaciones sobre los binarios resultantes. GitHub Actions se rige por sus términos de servicio.

@@ -10,6 +10,9 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# Todo estático salvo decisión explícita en contra (RtMidi activa shared en su
+# CMakeLists y contaminaría el resto de dependencias).
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 
 # VS-00.3: primera dependencia (registrada en legal/DEPENDENCY_LICENSES.md).
 include(FetchContent)
@@ -32,10 +35,13 @@ FetchContent_Declare(googletest
 FetchContent_MakeAvailable(googletest)
 
 # VS-01.1: miniaudio (registrado en legal/DEPENDENCY_LICENSES.md). Header-only.
+# SOURCE_SUBDIR inexistente: evita que MakeAvailable configure los targets CMake
+# de miniaudio (DLLs de nodos que no usamos y que no enlazan limpio en MSVC).
 FetchContent_Declare(miniaudio
     GIT_REPOSITORY https://github.com/mackron/miniaudio.git
     GIT_TAG 0.11.26
     GIT_SHALLOW TRUE
+    SOURCE_SUBDIR no-cmake
 )
 FetchContent_MakeAvailable(miniaudio)
 add_library(miniaudio_headers INTERFACE)
@@ -54,6 +60,16 @@ FetchContent_MakeAvailable(sqlite)
 add_library(sqlite3 STATIC ${sqlite_SOURCE_DIR}/sqlite3.c)
 target_include_directories(sqlite3 PUBLIC ${sqlite_SOURCE_DIR})
 
+# VS-03.7: RtMidi (registrado en legal/DEPENDENCY_LICENSES.md). MIT.
+set(RTMIDI_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(RTMIDI_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(rmidi
+    GIT_REPOSITORY https://github.com/thestk/rtmidi.git
+    GIT_TAG 6.1.0
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(rmidi)
+
 add_subdirectory(apps/desktop)
 add_subdirectory(core/application)
 add_subdirectory(modules/audio_engine)
@@ -61,4 +77,5 @@ add_subdirectory(modules/dsp_engine)
 add_subdirectory(modules/mixer_engine)
 add_subdirectory(modules/deck_engine)
 add_subdirectory(modules/library_manager)
+add_subdirectory(modules/midi_engine)
 add_subdirectory(tests/unit)
