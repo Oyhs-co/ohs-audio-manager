@@ -85,7 +85,11 @@ public:
         , config_(config)
     {
         auto* panel = new wxPanel(this);
-        auto* sizer = new wxBoxSizer(wxVERTICAL);
+        main_sizer_ = new wxBoxSizer(wxVERTICAL);
+
+        // Modo evento (VS-05.4): oculta los controles avanzados para operación simple.
+        event_mode_checkbox_ = new wxCheckBox(panel, wxID_ANY, "Modo evento (simplificado)");
+        event_mode_checkbox_->Bind(wxEVT_CHECKBOX, [this](auto&) { ApplyEventMode(event_mode_checkbox_->GetValue()); });
 
         device_list_ = new wxListBox(panel, wxID_ANY);
         library_list_ = new wxListBox(panel, wxID_ANY);
@@ -109,6 +113,8 @@ public:
         stop_button_->Enable(false);
         stop_button_->Bind(wxEVT_BUTTON, [this](auto&) { StopTrack(); });
 
+        main_sizer_->Add(event_mode_checkbox_, 0, wxALL, 8);
+
         auto* buttons = new wxBoxSizer(wxHORIZONTAL);
         buttons->Add(load_button, 0, wxRIGHT, 8);
         buttons->Add(import_button, 0, wxRIGHT, 8);
@@ -118,8 +124,8 @@ public:
         buttons->Add(use_button, 0, wxRIGHT, 8);
         buttons->Add(refresh_button, 0);
 
-        sizer->Add(device_list_, 1, wxEXPAND | wxALL, 8);
-        sizer->Add(new wxStaticText(panel, wxID_ANY, "Biblioteca:"), 0, wxLEFT | wxRIGHT, 8);
+        main_sizer_->Add(device_list_, 1, wxEXPAND | wxALL, 8);
+        main_sizer_->Add(new wxStaticText(panel, wxID_ANY, "Biblioteca:"), 0, wxLEFT | wxRIGHT, 8);
 
         // Búsqueda en vivo (VS-03.2): filtra la lista por título en cada pulsación.
         auto* search_row = new wxBoxSizer(wxHORIZONTAL);
@@ -127,9 +133,9 @@ public:
         search_box_ = new wxTextCtrl(panel, wxID_ANY, wxString());
         search_box_->Bind(wxEVT_TEXT, [this](auto&) { RefreshLibrary(search_box_->GetValue().ToStdString()); });
         search_row->Add(search_box_, 1, wxALIGN_CENTRE_VERTICAL);
-        sizer->Add(search_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
-        sizer->Add(library_list_, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
-        sizer->Add(buttons, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        main_sizer_->Add(search_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        main_sizer_->Add(library_list_, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        main_sizer_->Add(buttons, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
         auto* volume_row = new wxBoxSizer(wxHORIZONTAL);
         volume_row->Add(new wxStaticText(panel, wxID_ANY, "Volumen:"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 8);
@@ -138,7 +144,7 @@ public:
         volume_slider_->Bind(wxEVT_SLIDER, [this](auto&) { OnVolumeChanged(); });
         volume_row->Add(volume_slider_, 1, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 8);
         volume_row->Add(volume_label_, 0, wxALIGN_CENTRE_VERTICAL);
-        sizer->Add(volume_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        main_sizer_->Add(volume_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
         auto* fader_row = new wxBoxSizer(wxHORIZONTAL);
         fader_row->Add(new wxStaticText(panel, wxID_ANY, "Fader A:"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
@@ -149,7 +155,7 @@ public:
         fader_slider_b_ = new wxSlider(panel, wxID_ANY, FaderPercent(1), 0, 100);
         fader_slider_b_->Bind(wxEVT_SLIDER, [this](auto&) { OnFaderChanged(1, fader_slider_b_); });
         fader_row->Add(fader_slider_b_, 1, wxALIGN_CENTRE_VERTICAL);
-        sizer->Add(fader_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        main_sizer_->Add(fader_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
         auto* crossfader_row = new wxBoxSizer(wxHORIZONTAL);
         crossfader_row->Add(new wxStaticText(panel, wxID_ANY, "A"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
@@ -158,7 +164,7 @@ public:
         crossfader_row->Add(crossfader_slider_, 1, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 8);
         crossfader_row->Add(new wxStaticText(panel, wxID_ANY, "Crossfader"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 8);
         crossfader_row->Add(new wxStaticText(panel, wxID_ANY, "B"), 0, wxALIGN_CENTRE_VERTICAL);
-        sizer->Add(crossfader_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        main_sizer_->Add(crossfader_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
         // EQ de tres bandas del deck seleccionado (VS-02.6).
         auto* eq_row = new wxBoxSizer(wxHORIZONTAL);
@@ -172,7 +178,7 @@ public:
                 wxEVT_SLIDER, [this, band](auto&) { OnEqChanged(band); });
             eq_row->Add(eq_sliders_[static_cast<size_t>(band)], 1, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 12);
         }
-        sizer->Add(eq_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        main_sizer_->Add(eq_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
         auto* meter_row = new wxBoxSizer(wxHORIZONTAL);
         meter_row->Add(new wxStaticText(panel, wxID_ANY, "L"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
@@ -181,11 +187,11 @@ public:
         meter_row->Add(new wxStaticText(panel, wxID_ANY, "R"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
         level_right_gauge_ = new wxGauge(panel, wxID_ANY, 100);
         meter_row->Add(level_right_gauge_, 1, wxALIGN_CENTRE_VERTICAL);
-        sizer->Add(meter_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        main_sizer_->Add(meter_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
         // Waveform de vista previa del deck seleccionado (VS-03.5).
         waveform_panel_ = new WaveformPanel(panel);
-        sizer->Add(waveform_panel_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        main_sizer_->Add(waveform_panel_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
         // BPM (VS-03.6): análisis automático + corrección manual persistida.
         auto* bpm_row = new wxBoxSizer(wxHORIZONTAL);
@@ -195,7 +201,7 @@ public:
         auto* set_bpm_button = new wxButton(panel, wxID_ANY, "&Fijar BPM");
         set_bpm_button->Bind(wxEVT_BUTTON, [this](auto&) { OnSetBpm(); });
         bpm_row->Add(set_bpm_button, 0, wxALIGN_CENTRE_VERTICAL);
-        sizer->Add(bpm_row, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        main_sizer_->Add(bpm_row, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
         // Playlists (VS-03.3): CRUD persistente + contenido ordenado.
         auto* playlists_row = new wxBoxSizer(wxHORIZONTAL);
@@ -206,7 +212,7 @@ public:
         playlists_row->Add(playlist_list_, 1, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 12);
         playlist_contents_ = new wxListBox(panel, wxID_ANY);
         playlists_row->Add(playlist_contents_, 1, wxALIGN_CENTRE_VERTICAL);
-        sizer->Add(playlists_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        main_sizer_->Add(playlists_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
         auto* playlist_buttons = new wxBoxSizer(wxHORIZONTAL);
         auto* new_playlist_button = new wxButton(panel, wxID_ANY, "Nueva &lista...");
@@ -234,20 +240,20 @@ public:
         import_mapping_button->Bind(wxEVT_BUTTON, [this](auto&) { OnImportMapping(); });
         playlist_buttons->Add(export_mapping_button, 0, wxRIGHT, 8);
         playlist_buttons->Add(import_mapping_button, 0);
-        sizer->Add(playlist_buttons, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        main_sizer_->Add(playlist_buttons, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
         // Selector de deck (VS-02.2): los controles de transporte actúan sobre el elegido.
         const wxString deck_choices[] = {"A", "B"};
         deck_selector_ = new wxRadioBox(panel, wxID_ANY, "Deck", wxDefaultPosition, wxDefaultSize,
                                         2, deck_choices, 2, wxRA_SPECIFY_COLS);
         deck_selector_->Bind(wxEVT_RADIOBOX, [this](auto&) { OnDeckSelectionChanged(); });
-        sizer->Add(deck_selector_, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        main_sizer_->Add(deck_selector_, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
         // Bus cue lógico (VS-02.7): preescucha pre-fader del deck seleccionado.
         cue_checkbox_ = new wxCheckBox(panel, wxID_ANY, "Cue (preescucha del deck seleccionado)");
         cue_checkbox_->SetValue(service_.channel_cue(SelectedDeck()));
         cue_checkbox_->Bind(wxEVT_CHECKBOX, [this](auto&) { OnCueChanged(); });
-        sizer->Add(cue_checkbox_, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        main_sizer_->Add(cue_checkbox_, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
         // MIDI (VS-03.8/03.9): mapping persistente + comandos del hilo de RtMidi
         // ejecutados en el hilo de UI vía CallAfter.
@@ -259,7 +265,7 @@ public:
         limiter_checkbox_ = new wxCheckBox(panel, wxID_ANY, "Limitador de seguridad (master)");
         limiter_checkbox_->SetValue(service_.limiter_enabled());
         limiter_checkbox_->Bind(wxEVT_CHECKBOX, [this](auto&) { OnLimiterChanged(); });
-        sizer->Add(limiter_checkbox_, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        main_sizer_->Add(limiter_checkbox_, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
         // Cue points y loops del track cargado en el deck seleccionado (VS-03.4).
         auto* cues_row = new wxBoxSizer(wxHORIZONTAL);
@@ -269,13 +275,14 @@ public:
         mark_loop_button->Bind(wxEVT_BUTTON, [this](auto&) { OnMarkLoop(); });
         cues_row->Add(mark_cue_button, 0, wxRIGHT, 8);
         cues_row->Add(mark_loop_button, 0);
-        sizer->Add(cues_row, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, 8);
-        sizer->Add(new wxStaticText(panel, wxID_ANY, "Cues del deck seleccionado:"), 0, wxLEFT | wxRIGHT, 8);
+        main_sizer_->Add(cues_row, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        main_sizer_->Add(new wxStaticText(panel, wxID_ANY, "Cues del deck seleccionado:"), 0, wxLEFT | wxRIGHT, 8);
         cue_list_ = new wxListBox(panel, wxID_ANY);
-        sizer->Add(cue_list_, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        main_sizer_->Add(cue_list_, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
-        sizer->Add(status_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
-        panel->SetSizer(sizer);
+        main_sizer_->Add(status_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        panel->SetSizer(main_sizer_);
+        main_sizer_->Layout();
 
         RefreshDevices();
         RefreshLibrary("");
@@ -741,6 +748,17 @@ private:
         config_.Flush();
     }
 
+    // VS-05.4: modo evento — oculta los controles avanzados (índices del sizer
+    // principal); deja transport, volumen, biblioteca y estado.
+    void ApplyEventMode(bool simplified)
+    {
+        constexpr size_t kHiddenInEventMode[] = {1, 7, 8, 9, 10, 11, 12, 13, 14, 18, 19, 20};
+        for (const size_t index : kHiddenInEventMode) {
+            main_sizer_->Show(index, !simplified);
+        }
+        main_sizer_->Layout();
+    }
+
     // VS-03.9: exportar/importar el mapping MIDI (validación estricta al importar).
     void OnExportMapping()
     {
@@ -1024,6 +1042,8 @@ private:
     std::array<wxSlider*, ohs::dsp::ThreeBandEq::kBandCount> eq_sliders_{};
     wxCheckBox* cue_checkbox_ = nullptr;
     wxCheckBox* limiter_checkbox_ = nullptr;
+    wxCheckBox* event_mode_checkbox_ = nullptr;
+    wxBoxSizer* main_sizer_ = nullptr;
     wxTextCtrl* bpm_ctrl_ = nullptr;
     wxListBox* cue_list_ = nullptr;
     std::optional<std::int64_t> cue_track_id_;

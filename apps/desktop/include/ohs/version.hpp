@@ -6,7 +6,7 @@ namespace ohs {
 
 inline std::string app_title()
 {
-    return "OHS AudioManager v0.1.0";
+    return "OHS AudioManager v0.8.0";
 }
 
 } // namespace ohs

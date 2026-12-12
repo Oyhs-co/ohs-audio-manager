@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 
 project(ohs-audio-manager
-    VERSION 0.1.0
+    VERSION 0.8.0
     DESCRIPTION "OHS AudioManager"
     LANGUAGES C CXX
 )
@@ -88,4 +88,14 @@ add_subdirectory(modules/deck_engine)
 add_subdirectory(modules/library_manager)
 add_subdirectory(modules/midi_engine)
 add_subdirectory(modules/lighting_engine)
+add_subdirectory(infrastructure/logging)
+add_subdirectory(modules/event_manager)
 add_subdirectory(tests/unit)
+
+# VS-05.6: instaladores reproducibles — ZIP autocontenido por plataforma.
+install(TARGETS ohs-audio-manager RUNTIME DESTINATION .)
+install(FILES $<TARGET_RUNTIME_DLLS:ohs-audio-manager> DESTINATION .)
+set(CPACK_GENERATOR "ZIP")
+set(CPACK_PACKAGE_NAME "ohs-audio-manager")
+set(CPACK_PACKAGE_FILE_NAME "ohs-audio-manager-${CPACK_PACKAGE_VERSION}-${CMAKE_SYSTEM_NAME}")
+include(CPack)
