@@ -42,4 +42,15 @@ struct AudioFileInfo
 // decodificada (ambos canales). `buckets` cubos; audio vacío → vector vacío.
 [[nodiscard]] std::vector<float> compute_waveform(const DecodedAudio& audio, std::uint32_t bucket_count);
 
+// BPM y offset del primer beat (VS-03.6), estimados por autocorrelación de la
+// envolvente de energía. Rango de búsqueda 70-180 BPM (evita mitad/doble);
+// susceptible de error en material de tempo ambiguo → editable por el usuario.
+// bpm = 0 si no hay material suficiente.
+struct BeatInfo
+{
+    double bpm{0.0};
+    double first_beat_offset{0.0};
+};
+[[nodiscard]] BeatInfo estimate_bpm(const DecodedAudio& audio);
+
 } // namespace ohs::audio

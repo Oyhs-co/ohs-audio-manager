@@ -182,6 +182,16 @@ public:
         waveform_panel_ = new WaveformPanel(panel);
         sizer->Add(waveform_panel_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
+        // BPM (VS-03.6): análisis automático + corrección manual persistida.
+        auto* bpm_row = new wxBoxSizer(wxHORIZONTAL);
+        bpm_row->Add(new wxStaticText(panel, wxID_ANY, "BPM:"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
+        bpm_ctrl_ = new wxTextCtrl(panel, wxID_ANY, wxString());
+        bpm_row->Add(bpm_ctrl_, 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 8);
+        auto* set_bpm_button = new wxButton(panel, wxID_ANY, "&Fijar BPM");
+        set_bpm_button->Bind(wxEVT_BUTTON, [this](auto&) { OnSetBpm(); });
+        bpm_row->Add(set_bpm_button, 0, wxALIGN_CENTRE_VERTICAL);
+        sizer->Add(bpm_row, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+
         // Playlists (VS-03.3): CRUD persistente + contenido ordenado.
         auto* playlists_row = new wxBoxSizer(wxHORIZONTAL);
         playlists_row->Add(new wxStaticText(panel, wxID_ANY, "Playlists:"), 0,
@@ -339,6 +349,7 @@ private:
         play_button_->Enable(true);
         RefreshCueList();
         EnsureWaveform(deck_index);
+        EnsureBpm(deck_index);
         status_->SetLabel(wxString::Format("Deck %c — Cargado: %s", deck_index == 1 ? 'B' : 'A', name));
     }
 
@@ -673,6 +684,63 @@ private:
         config_.Flush();
     }
 
+    // VS-03.6: BPM — análisis en worker si la pista no lo tiene; edición manual.
+    void EnsureBpm(int deck_index)
+    {
+        const std::filesystem::path path = service_.loaded_track_path(deck_index);
+        if (path.empty()) {
+            bpm_ctrl_->SetValue("");
+            return;
+        }
+        const auto track_id = library_.track_id_by_path(path);
+        if (!track_id.has_value()) {
+            bpm_ctrl_->SetValue("");
+            return;
+        }
+        const auto info = library_.bpm_info(*track_id);
+        if (info.has_value() && info->has_value()) {
+            bpm_ctrl_->SetValue(wxString::Format("%.1f", (*info)->bpm));
+            return;
+        }
+        // Worker: decodifica + estima + cachea + publica por CallAfter.
+        bpm_thread_ = std::jthread([this, path, deck_index, track_id = *track_id] {
+            const auto audio = ohs::audio::load_audio_file(path);
+            if (!audio.has_value()) {
+                return;
+            }
+            const auto beat = ohs::audio::estimate_bpm(*audio);
+            if (beat.bpm <= 0.0) {
+                return;
+            }
+            (void)library_.store_bpm(track_id, {beat.bpm, beat.first_beat_offset});
+            CallAfter([this, deck_index, bpm = beat.bpm] {
+                if (SelectedDeck() == deck_index) {
+                    bpm_ctrl_->SetValue(wxString::Format("%.1f", bpm));
+                }
+            });
+        });
+    }
+
+    void OnSetBpm()
+    {
+        const std::filesystem::path path = service_.loaded_track_path(SelectedDeck());
+        if (path.empty()) {
+            return;
+        }
+        const auto track_id = library_.track_id_by_path(path);
+        if (!track_id.has_value()) {
+            return;
+        }
+        double bpm = 0.0;
+        if (!bpm_ctrl_->GetValue().Trim().ToDouble(&bpm) || bpm <= 0.0) {
+            wxMessageBox("Introduce un BPM válido (mayor que cero).",
+                         wxString(ohs::app_title()), wxOK | wxICON_ERROR);
+            return;
+        }
+        (void)library_.store_bpm(*track_id, {bpm, 0.0});
+        status_->SetLabel(wxString::Format("BPM fijado: %.1f", bpm));
+    }
+
     // VS-03.4: cues y loops del track cargado en el deck seleccionado.
     void RefreshCueList()
     {
@@ -856,6 +924,7 @@ private:
     std::array<wxSlider*, ohs::dsp::ThreeBandEq::kBandCount> eq_sliders_{};
     wxCheckBox* cue_checkbox_ = nullptr;
     wxCheckBox* limiter_checkbox_ = nullptr;
+    wxTextCtrl* bpm_ctrl_ = nullptr;
     wxListBox* cue_list_ = nullptr;
     std::optional<std::int64_t> cue_track_id_;
     WaveformPanel* waveform_panel_ = nullptr;
@@ -872,6 +941,7 @@ private:
     // Declarado último: se destruye (y espera) al worker antes que los demás miembros.
     std::optional<std::jthread> worker_thread_;
     std::optional<std::jthread> waveform_thread_;
+    std::optional<std::jthread> bpm_thread_;
 };
 
 class App final : public wxApp

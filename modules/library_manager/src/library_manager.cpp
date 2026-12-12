@@ -7,7 +7,7 @@
 namespace ohs::library {
 
 namespace {
-constexpr int kCurrentSchemaVersion = 3;
+constexpr int kCurrentSchemaVersion = 5;
 
 std::string utc_now_iso()
 {
@@ -152,6 +152,7 @@ LibraryManager::LibraryManager(const std::filesystem::path& db_path)
     }
     if (*version < 3) {
         // VS-03.4: cue points y loops; validación de rango en la aplicación.
+        // VS-03.4: cue points y loops; validación de rango en la aplicación.
         constexpr const char* kV3 =
             "CREATE TABLE IF NOT EXISTS cue_points("
             " id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -182,6 +183,17 @@ LibraryManager::LibraryManager(const std::filesystem::path& db_path)
             return;
         }
     }
+    if (*version < 5) {
+        // VS-03.6: BPM y offset de rejilla; NULL = sin analizar. Editables.
+        constexpr const char* kV5 =
+            "ALTER TABLE tracks ADD COLUMN bpm REAL;"
+            "ALTER TABLE tracks ADD COLUMN beat_first_offset REAL;"
+            "INSERT INTO schema_version(version) VALUES(5);";
+        if (sqlite3_exec(db_, kV5, nullptr, nullptr, nullptr) != SQLITE_OK) {
+            fail();
+            return;
+        }
+    }
 }
 
 LibraryManager::~LibraryManager()
@@ -193,8 +205,11 @@ LibraryManager::~LibraryManager()
 
 std::expected<int, LibraryError> LibraryManager::schema_version() const
 {
+    // MAX: cada migración añade una fila de historial; la versión vigente es la mayor.
     sqlite3_stmt* statement = nullptr;
-    if (sqlite3_prepare_v2(db_, "SELECT version FROM schema_version", -1, &statement, nullptr) != SQLITE_OK) {
+    if (sqlite3_prepare_v2(db_, "SELECT COALESCE(MAX(version), 0) FROM schema_version", -1, &statement,
+                           nullptr)
+        != SQLITE_OK) {
         return std::unexpected(LibraryError::query_failed);
     }
     int version = 0;
@@ -812,6 +827,63 @@ LibraryManager::store_waveform(std::int64_t track_id, const std::vector<float>& 
     sqlite3_finalize(statement);
     if (!stored) {
         return std::unexpected(LibraryError::query_failed);
+    }
+    return {};
+}
+
+std::expected<std::optional<LibraryManager::TrackBpm>, LibraryError>
+LibraryManager::bpm_info(std::int64_t track_id) const
+{
+    if (db_ == nullptr) {
+        return std::unexpected(LibraryError::cannot_open);
+    }
+    sqlite3_stmt* statement = nullptr;
+    if (sqlite3_prepare_v2(db_, "SELECT bpm, beat_first_offset FROM tracks WHERE id = ?", -1,
+                           &statement, nullptr)
+        != SQLITE_OK) {
+        return std::unexpected(LibraryError::query_failed);
+    }
+    sqlite3_bind_int64(statement, 1, track_id);
+    std::optional<TrackBpm> info;
+    if (sqlite3_step(statement) == SQLITE_ROW) {
+        const bool has_bpm = sqlite3_column_type(statement, 0) != SQLITE_NULL;
+        if (has_bpm) {
+            info = TrackBpm{
+                .bpm = sqlite3_column_double(statement, 0),
+                .first_beat_offset = sqlite3_column_type(statement, 1) != SQLITE_NULL
+                                        ? sqlite3_column_double(statement, 1)
+                                        : 0.0,
+            };
+        }
+    }
+    sqlite3_finalize(statement);
+    return info;
+}
+
+std::expected<void, LibraryError> LibraryManager::store_bpm(std::int64_t track_id, const TrackBpm& info)
+{
+    if (db_ == nullptr) {
+        return std::unexpected(LibraryError::cannot_open);
+    }
+    sqlite3_stmt* statement = nullptr;
+    if (sqlite3_prepare_v2(db_, "UPDATE tracks SET bpm = ?, beat_first_offset = ? WHERE id = ?", -1,
+                           &statement, nullptr)
+        != SQLITE_OK) {
+        return std::unexpected(LibraryError::query_failed);
+    }
+    if (info.bpm > 0.0) {
+        sqlite3_bind_double(statement, 1, info.bpm);
+        sqlite3_bind_double(statement, 2, info.first_beat_offset);
+    } else {
+        // BPM no positivo = "sin analizar".
+        sqlite3_bind_null(statement, 1);
+        sqlite3_bind_null(statement, 2);
+    }
+    sqlite3_bind_int64(statement, 3, track_id);
+    const bool updated = sqlite3_step(statement) == SQLITE_DONE && sqlite3_changes(db_) > 0;
+    sqlite3_finalize(statement);
+    if (!updated) {
+        return std::unexpected(LibraryError::not_found);
     }
     return {};
 }

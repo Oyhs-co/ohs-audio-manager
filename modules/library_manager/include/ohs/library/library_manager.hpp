@@ -130,6 +130,16 @@ public:
     [[nodiscard]] std::expected<void, LibraryError>
     store_waveform(std::int64_t track_id, const std::vector<float>& buckets);
 
+    // BPM y offset de rejilla (VS-03.6): nullopt = sin analizar. Editable por el usuario.
+    struct TrackBpm
+    {
+        double bpm{0.0};
+        double first_beat_offset{0.0};
+    };
+    [[nodiscard]] std::expected<std::optional<TrackBpm>, LibraryError>
+    bpm_info(std::int64_t track_id) const;
+    [[nodiscard]] std::expected<void, LibraryError> store_bpm(std::int64_t track_id, const TrackBpm& info);
+
 private:
     [[nodiscard]] std::expected<int, LibraryError> schema_version() const;
     [[nodiscard]] std::expected<double, LibraryError> track_duration(std::int64_t track_id) const;

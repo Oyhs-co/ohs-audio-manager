@@ -12,6 +12,7 @@ add_executable(unit_tests
     playlist_test.cpp
     cue_loop_test.cpp
     waveform_test.cpp
+    bpm_test.cpp
 )
 target_link_libraries(unit_tests PRIVATE GTest::gtest_main audio_engine playback_service deck_engine mixer_engine dsp_engine library_manager)
 target_include_directories(unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/apps/desktop/include)

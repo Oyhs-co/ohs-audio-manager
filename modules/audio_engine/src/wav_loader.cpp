@@ -115,4 +115,101 @@ std::vector<float> compute_waveform(const DecodedAudio& audio, std::uint32_t buc
     return buckets;
 }
 
+BeatInfo estimate_bpm(const DecodedAudio& audio)
+{
+    BeatInfo info;
+    if (audio.samples.empty() || audio.channels == 0) {
+        return info;
+    }
+    const size_t channels = audio.channels;
+    const size_t total_frames = audio.samples.size() / channels;
+    if (total_frames < static_cast<size_t>(audio.sample_rate)) {
+        return info; // menos de 1 s: material insuficiente
+    }
+
+    // Envolvente RMS por bloques (≈187.5 ventanas/s a 48 kHz).
+    constexpr size_t kBlock = 256;
+    std::vector<float> envelope;
+    envelope.reserve(total_frames / kBlock + 1);
+    for (size_t begin = 0; begin + kBlock <= total_frames; begin += kBlock) {
+        double acc = 0.0;
+        for (size_t i = begin; i < begin + kBlock; ++i) {
+            for (size_t c = 0; c < channels; ++c) {
+                const float s = audio.samples[i * channels + c];
+                acc += double(s) * s;
+            }
+        }
+        envelope.push_back(static_cast<float>(std::sqrt(acc / double(kBlock * channels))));
+    }
+    if (envelope.size() < 64) {
+        return info;
+    }
+
+    // Onsets: derivada rectificada y normalizada de la envolvente.
+    std::vector<float> onset(envelope.size(), 0.0F);
+    float max_onset = 0.0F;
+    for (size_t i = 1; i < envelope.size(); ++i) {
+        onset[i] = std::max(0.0F, envelope[i] - envelope[i - 1]);
+        max_onset = std::max(max_onset, onset[i]);
+    }
+    if (max_onset <= 0.0F) {
+        return info;
+    }
+    for (auto& value : onset) {
+        value /= max_onset;
+    }
+
+    // Autocorrelación sobre el rango 70-180 BPM (evita mitad/doble).
+    const float rate = static_cast<float>(audio.sample_rate) / static_cast<float>(kBlock);
+    const int min_lag = static_cast<int>(rate * 60.0F / 180.0F);
+    const int max_lag = static_cast<int>(rate * 60.0F / 70.0F);
+    auto autocorr_at = [&](int lag) {
+        if (lag < min_lag || lag > max_lag || lag >= static_cast<int>(onset.size())) {
+            return 0.0F;
+        }
+        double score = 0.0;
+        for (size_t i = 0; i + static_cast<size_t>(lag) < onset.size(); ++i) {
+            score += double(onset[i]) * onset[i + static_cast<size_t>(lag)];
+        }
+        return static_cast<float>(score / double(onset.size() - static_cast<size_t>(lag)));
+    };
+
+    int best_lag = min_lag;
+    float best_score = -1.0F;
+    for (int lag = min_lag; lag <= max_lag; ++lag) {
+        const float score = autocorr_at(lag);
+        if (score > best_score) {
+            best_score = score;
+            best_lag = lag;
+        }
+    }
+
+    // Refinado parabólico del pico (precisión sub-lag).
+    const float y_prev = autocorr_at(best_lag - 1);
+    const float y = best_score;
+    const float y_next = autocorr_at(best_lag + 1);
+    float lag_f = static_cast<float>(best_lag);
+    const float denom = y_prev - 2.0F * y + y_next;
+    if (std::abs(denom) > 1e-9F) {
+        lag_f += 0.5F * (y_prev - y_next) / denom;
+    }
+    info.bpm = 60.0 * double(rate) / double(lag_f);
+    if (info.bpm < 1.0) {
+        info.bpm = 0.0;
+        return info;
+    }
+
+    // Offset del primer beat: posición del onset más fuerte (cae sobre un beat).
+    size_t best_onset = 0;
+    float max_value = 0.0F;
+    for (size_t i = 0; i < onset.size(); ++i) {
+        if (onset[i] > max_value) {
+            max_value = onset[i];
+            best_onset = i;
+        }
+    }
+    info.first_beat_offset = double(best_onset) * double(kBlock) / double(audio.sample_rate);
+    return info;
+}
+
 } // namespace ohs::audio
