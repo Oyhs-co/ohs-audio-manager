@@ -90,6 +90,7 @@ add_subdirectory(modules/midi_engine)
 add_subdirectory(modules/lighting_engine)
 add_subdirectory(infrastructure/logging)
 add_subdirectory(modules/event_manager)
+add_subdirectory(tests/soak)
 add_subdirectory(tests/unit)
 
 # VS-05.6: instaladores reproducibles — ZIP autocontenido por plataforma.
