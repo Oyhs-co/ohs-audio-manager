@@ -75,11 +75,12 @@ MainFrame::MainFrame(ohs::audio::AudioEngine& engine, ohs::app::PlaybackService&
 
     // MIDI (VS-03.8/03.9): mapping persistente + comandos del hilo de RtMidi
     // ejecutados en el hilo de UI vía CallAfter.
-    // shortcut: start_capture nunca se detiene; el handler captura this del frame
-    // y hay riesgo de use-after-free al cerrar, VS-10.2 corrige el ciclo de vida.
+    // VS-10.2: el handler captura this y MidiEngine (miembro de App) sobrevive al
+    // frame; la captura se detiene en el cierre, antes de que muera la ventana.
     midi_.start_capture([this](const ohs::midi::MidiCommand& command) {
         CallAfter([this, command] { ExecuteMidiCommand(command); });
     });
+    Bind(wxEVT_CLOSE_WINDOW, &MainFrame::OnCloseWindow, this);
 
     RefreshDevices();
     UpdateDeviceStatus(selection_fell_back);
@@ -244,6 +245,15 @@ void MainFrame::ApplyEventMode(const bool simplified)
     deck_a_->SetEventMode(simplified);
     deck_b_->SetEventMode(simplified);
     root_sizer_->Layout();
+}
+
+// VS-10.2: parar la captura MIDI antes de destruir la ventana; el callback de
+// RtMidi ya no puede invocar un handler que captura this. Skip() conserva el
+// cierre por defecto del frame. stop_capture() es seguro sin captura activa.
+void MainFrame::OnCloseWindow(wxCloseEvent& event)
+{
+    midi_.stop_capture();
+    event.Skip();
 }
 
 // VS-03.8: ejecución de comandos MIDI (ya en hilo de UI).

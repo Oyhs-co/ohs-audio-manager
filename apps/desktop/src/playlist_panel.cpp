@@ -24,7 +24,7 @@ PlaylistPanel::PlaylistPanel(wxWindow* parent, ohs::library::LibraryManager& lib
     auto* buttons = new wxBoxSizer(wxHORIZONTAL);
     auto* new_playlist_button = new wxButton(this, wxID_ANY, "Nueva &lista...");
     auto* delete_playlist_button = new wxButton(this, wxID_ANY, "&Eliminar lista");
-    auto* add_track_button = new wxButton(this, wxID_ANY, "&Añadir pista");
+    auto* add_track_button = new wxButton(this, wxID_ANY, wxString::FromUTF8("&Añadir pista"));
     auto* remove_track_button = new wxButton(this, wxID_ANY, "&Quitar pista");
     auto* up_button = new wxButton(this, wxID_ANY, "Su&bir");
     auto* down_button = new wxButton(this, wxID_ANY, "&Bajar");
@@ -48,6 +48,9 @@ PlaylistPanel::PlaylistPanel(wxWindow* parent, ohs::library::LibraryManager& lib
 
 void PlaylistPanel::RefreshPlaylists()
 {
+    // Conserva la selección activa: sin esto, añadir/quitar/mover perdía la
+    // playlist seleccionada en cada refresco.
+    const int selected = playlist_list_->GetSelection();
     playlist_list_->Clear();
     playlists_.clear();
     auto playlists = library_.list_playlists();
@@ -59,6 +62,9 @@ void PlaylistPanel::RefreshPlaylists()
                                                 wxString::FromUTF8(playlist.name),
                                                 playlist.track_count));
         playlists_.push_back(playlist);
+    }
+    if (selected != wxNOT_FOUND && selected < static_cast<int>(playlists_.size())) {
+        playlist_list_->SetSelection(selected);
     }
     OnPlaylistSelected();
 }
@@ -175,7 +181,8 @@ void PlaylistPanel::OnMovePlaylistTrack(const int delta)
                      wxString::FromUTF8(ohs::app_title().c_str()), wxOK | wxICON_ERROR);
         return;
     }
-    OnPlaylistSelected();
+    // Refresco completo: el contador "(n)" de la lista de playlists queda al día.
+    RefreshPlaylists();
     content_list_->SetSelection(index + delta);
 }
 

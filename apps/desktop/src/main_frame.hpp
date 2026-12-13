@@ -42,6 +42,7 @@ private:
     void SetTransientStatus(const wxString& message);
     void RefreshStatusBar();
     void ApplyEventMode(bool simplified);
+    void OnCloseWindow(wxCloseEvent& event);
     void ExecuteMidiCommand(const ohs::midi::MidiCommand& command);
     void OnExportMapping();
     void OnImportMapping();

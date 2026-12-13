@@ -43,6 +43,8 @@ private:
     wxGauge* level_right_ = nullptr;
     wxGauge* cue_level_left_ = nullptr;
     wxGauge* cue_level_right_ = nullptr;
+    wxStaticText* clip_label_ = nullptr;
+    bool clip_active_ = false; // evita reescribir el label en cada sondeo de 50 ms
     wxCheckBox* limiter_ = nullptr;
     wxBoxSizer* faders_section_ = nullptr; // faders + crossfader; oculto en modo evento
 };

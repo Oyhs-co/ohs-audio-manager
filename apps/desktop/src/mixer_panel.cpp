@@ -14,6 +14,10 @@ int PercentFromGain(float gain)
     return static_cast<int>(gain * 100.0F + 0.5F);
 }
 
+// Umbral de clipping del master (VS-07.2): cerca del techo del limitador (0.95)
+// se considera saturación en la práctica.
+constexpr float kClipThreshold = 0.995F;
+
 } // namespace
 
 MixerPanel::MixerPanel(wxWindow* parent, ohs::app::PlaybackService& service, wxFileConfig& config)
@@ -80,6 +84,12 @@ MixerPanel::MixerPanel(wxWindow* parent, ohs::app::PlaybackService& service, wxF
     right_row->Add(level_right_, 1, wxALIGN_CENTRE_VERTICAL);
     root->Add(right_row, 0, wxEXPAND | wxBOTTOM, 6);
 
+    // Indicador de clipping del master (VS-07.2): fuera de faders_section_ para
+    // seguir visible en modo evento.
+    clip_label_ = new wxStaticText(this, wxID_ANY, wxString());
+    clip_label_->SetForegroundColour(*wxRED);
+    root->Add(clip_label_, 0, wxBOTTOM, 4);
+
     auto* cue_left_row = new wxBoxSizer(wxHORIZONTAL);
     cue_left_row->Add(new wxStaticText(this, wxID_ANY, "Cue L"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
     cue_level_left_ = new wxGauge(this, wxID_ANY, 100);
@@ -112,6 +122,14 @@ void MixerPanel::RefreshMeters()
     const int target_right = static_cast<int>(view.level_right * 100.0F + 0.5F);
     level_left_->SetValue(std::max(target_left, level_left_->GetValue() * 7 / 10));
     level_right_->SetValue(std::max(target_right, level_right_->GetValue() * 7 / 10));
+
+    // CLIP (VS-07.2): sigue el nivel crudo (sin decaimiento) y se apaga al bajar;
+    // el suavizado de las barras no se ve afectado.
+    const bool clipping = view.level_left >= kClipThreshold || view.level_right >= kClipThreshold;
+    if (clipping != clip_active_) {
+        clip_active_ = clipping;
+        clip_label_->SetLabel(clipping ? wxString::FromUTF8("CLIP") : wxString());
+    }
 
     // El nivel del bus cue se mostraba como texto; ahora como barras sin suavizado.
     cue_level_left_->SetValue(static_cast<int>(view.cue_level_left * 100.0F + 0.5F));
