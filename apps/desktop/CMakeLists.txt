@@ -1,4 +1,13 @@
-add_executable(ohs-audio-manager src/main.cpp)
+add_executable(ohs-audio-manager
+    src/main.cpp
+    src/main_frame.cpp
+    src/deck_panel.cpp
+    src/mixer_panel.cpp
+    src/library_panel.cpp
+    src/playlist_panel.cpp
+    src/waveform_panel.cpp
+    src/lighting_panel.cpp
+)
 target_link_libraries(ohs-audio-manager PRIVATE wx::core wx::base audio_engine playback_service lighting_service deck_engine dsp_engine library_manager midi_engine logging)
 target_include_directories(ohs-audio-manager PRIVATE ${PROJECT_SOURCE_DIR}/apps/desktop/include)
 # wxIMPLEMENT_APP define WinMain en Windows; sin esto el linker busca main (subsystem console).

@@ -1,0 +1,396 @@
+#include "deck_panel.hpp"
+
+#include "waveform_panel.hpp"
+
+#include <wx/fileconf.h>
+
+#include <ohs/version.hpp>
+
+#include <algorithm>
+
+namespace ohs::ui {
+
+namespace {
+
+// Ganancia [0,1] a porcentaje entero para sliders.
+int PercentFromGain(float gain)
+{
+    return static_cast<int>(gain * 100.0F + 0.5F);
+}
+
+wxString FormatTime(double seconds)
+{
+    const int total = static_cast<int>(seconds + 0.5);
+    return wxString::Format("%02d:%02d", total / 60, total % 60);
+}
+
+} // namespace
+
+DeckPanel::DeckPanel(wxWindow* parent, ohs::app::PlaybackService& service, ohs::library::LibraryManager& library,
+                     wxFileConfig& config, const int deck_index)
+    : wxPanel(parent, wxID_ANY)
+    , service_(service)
+    , library_(library)
+    , config_(config)
+    , deck_index_(deck_index)
+{
+    BuildUi();
+}
+
+void DeckPanel::BuildUi()
+{
+    content_ = new wxBoxSizer(wxVERTICAL);
+
+    content_->Add(new wxStaticText(this, wxID_ANY, wxString::Format("Deck %c", Letter())), 0, wxBOTTOM, 4);
+
+    track_label_ = new wxStaticText(this, wxID_ANY, wxString());
+    content_->Add(track_label_, 0, wxBOTTOM, 2);
+    status_label_ = new wxStaticText(this, wxID_ANY, wxString());
+    content_->Add(status_label_, 0, wxBOTTOM, 2);
+    time_label_ = new wxStaticText(this, wxID_ANY, wxString());
+    content_->Add(time_label_, 0, wxBOTTOM, 6);
+
+    auto* transport = new wxBoxSizer(wxHORIZONTAL);
+    play_button_ = new wxButton(this, wxID_ANY, "&Reproducir");
+    play_button_->Enable(false);
+    play_button_->Bind(wxEVT_BUTTON, [this](auto&) { OnPlay(); });
+    pause_button_ = new wxButton(this, wxID_ANY, "&Pausar");
+    pause_button_->Enable(false);
+    pause_button_->Bind(wxEVT_BUTTON, [this](auto&) { OnPauseOrResume(); });
+    stop_button_ = new wxButton(this, wxID_ANY, "&Detener");
+    stop_button_->Enable(false);
+    stop_button_->Bind(wxEVT_BUTTON, [this](auto&) { OnStop(); });
+    transport->Add(play_button_, 0, wxRIGHT, 4);
+    transport->Add(pause_button_, 0, wxRIGHT, 4);
+    transport->Add(stop_button_, 0);
+    content_->Add(transport, 0, wxBOTTOM, 6);
+
+    // Waveform de ESTE deck (VS-07.2): proporción > 0 para que sea visible
+    // (VS-07.3 parcial; el playhead y el hilo reutilizable llegan en VS-07.3).
+    waveform_ = new WaveformPanel(this);
+    content_->Add(waveform_, 2, wxEXPAND | wxBOTTOM, 6);
+
+    bpm_row_ = new wxBoxSizer(wxHORIZONTAL);
+    bpm_row_->Add(new wxStaticText(this, wxID_ANY, "BPM:"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
+    bpm_ctrl_ = new wxTextCtrl(this, wxID_ANY, wxString());
+    bpm_row_->Add(bpm_ctrl_, 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 6);
+    auto* set_bpm_button = new wxButton(this, wxID_ANY, "&Fijar BPM");
+    set_bpm_button->Bind(wxEVT_BUTTON, [this](auto&) { OnSetBpm(); });
+    bpm_row_->Add(set_bpm_button, 0, wxALIGN_CENTRE_VERTICAL);
+    content_->Add(bpm_row_, 0, wxBOTTOM, 6);
+
+    // EQ de tres bandas de este deck (VS-02.6): ya no depende del selector global.
+    eq_row_ = new wxBoxSizer(wxHORIZONTAL);
+    const wxString eq_labels[] = {"Graves:", "Medios:", "Agudos:"};
+    for (int band = 0; band < ohs::dsp::ThreeBandEq::kBandCount; ++band) {
+        eq_row_->Add(new wxStaticText(this, wxID_ANY, eq_labels[band]), 0,
+                     wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
+        eq_sliders_[static_cast<size_t>(band)] = new wxSlider(
+            this, wxID_ANY, PercentFromGain(service_.eq_gain(deck_index_, band)), 0, 100);
+        eq_sliders_[static_cast<size_t>(band)]->Bind(
+            wxEVT_SLIDER, [this, band](auto&) { OnEqChanged(band); });
+        eq_row_->Add(eq_sliders_[static_cast<size_t>(band)], 1, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 8);
+    }
+    content_->Add(eq_row_, 0, wxEXPAND | wxBOTTOM, 6);
+
+    // Cues y loops de la pista cargada en este deck (VS-03.4).
+    cues_section_ = new wxBoxSizer(wxVERTICAL);
+    auto* cue_buttons = new wxBoxSizer(wxHORIZONTAL);
+    auto* mark_cue_button = new wxButton(this, wxID_ANY, wxString::FromUTF8("Marcar cue aqu&í"));
+    auto* mark_loop_button = new wxButton(this, wxID_ANY, "Marcar &loop de 8s");
+    mark_cue_button->Bind(wxEVT_BUTTON, [this](auto&) { OnMarkCue(); });
+    mark_loop_button->Bind(wxEVT_BUTTON, [this](auto&) { OnMarkLoop(); });
+    cue_buttons->Add(mark_cue_button, 0, wxRIGHT, 8);
+    cue_buttons->Add(mark_loop_button, 0);
+    cues_section_->Add(cue_buttons, 0, wxBOTTOM, 4);
+    cues_section_->Add(new wxStaticText(this, wxID_ANY, "Cues:"), 0, wxBOTTOM, 2);
+    cue_list_ = new wxListBox(this, wxID_ANY);
+    cues_section_->Add(cue_list_, 1, wxEXPAND);
+    content_->Add(cues_section_, 1, wxEXPAND | wxBOTTOM, 2);
+
+    SetSizer(content_);
+}
+
+void DeckPanel::RefreshStatus()
+{
+    const auto view = service_.snapshot(deck_index_);
+    track_label_->SetLabel(wxString::FromUTF8(view.track_name));
+
+    wxString status;
+    switch (view.status) {
+    case ohs::audio::PlaybackStatus::playing:
+        status = wxString::FromUTF8("Reproduciendo");
+        break;
+    case ohs::audio::PlaybackStatus::paused:
+        status = wxString::FromUTF8("En pausa");
+        break;
+    case ohs::audio::PlaybackStatus::finished:
+        status = service_.has_track(deck_index_) ? wxString::FromUTF8("Reproducción finalizada") : wxString();
+        break;
+    case ohs::audio::PlaybackStatus::idle:
+        status = service_.has_track(deck_index_) ? wxString::FromUTF8("Detenido")
+                                                 : wxString::FromUTF8("Sin pista");
+        break;
+    }
+    status_label_->SetLabel(status);
+
+    // Tiempo transcurrido / total / restante (VS-07.4 ola 1: datos ya disponibles).
+    if (service_.has_track(deck_index_)) {
+        const int elapsed = static_cast<int>(view.position_seconds + 0.5);
+        const int remaining = std::max(0, static_cast<int>(view.duration_seconds - view.position_seconds + 0.5));
+        time_label_->SetLabel(FormatTime(view.position_seconds) + " / " + FormatTime(view.duration_seconds)
+                              + wxString::Format("  (-%02d:%02d)", remaining / 60, remaining % 60));
+    } else {
+        time_label_->SetLabel(wxString());
+    }
+
+    pause_button_->SetLabel(view.status == ohs::audio::PlaybackStatus::paused
+                                ? wxString::FromUTF8("&Reanudar")
+                                : wxString::FromUTF8("&Pausar"));
+    play_button_->Enable(service_.has_track(deck_index_));
+    pause_button_->Enable(view.status == ohs::audio::PlaybackStatus::playing
+                          || view.status == ohs::audio::PlaybackStatus::paused);
+    stop_button_->Enable(view.status != ohs::audio::PlaybackStatus::idle);
+}
+
+void DeckPanel::LoadTrack(std::filesystem::path path, wxString display_name)
+{
+    if (loading_.load()) {
+        return;
+    }
+    loading_.store(true);
+    // Worker: la decodificación corre fuera del hilo de UI; CallAfter publica el
+    // resultado de forma thread-safe y el evento se descarta si la ventana murió.
+    load_thread_ = std::jthread([this, path = std::move(path), name = std::move(display_name)]() mutable {
+        // El nombre viaja como UTF-8 al servicio (VS-07.1).
+        auto result = service_.load(path, name.ToStdString(wxConvUTF8), deck_index_);
+        CallAfter([this, name, result = std::move(result)]() mutable {
+            OnFileLoaded(name, std::move(result));
+        });
+    });
+}
+
+void DeckPanel::OnFileLoaded(const wxString& name, std::expected<void, ohs::audio::LoadError>&& result)
+{
+    loading_.store(false);
+    if (!result.has_value()) {
+        const wxString message = result.error() == ohs::audio::LoadError::file_not_found
+                                     ? wxString::FromUTF8("Archivo no encontrado.")
+                                     : wxString::FromUTF8("No se pudo decodificar el archivo (corrupto o no soportado).");
+        wxMessageBox(message, wxString::FromUTF8(ohs::app_title().c_str()), wxOK | wxICON_ERROR);
+        return;
+    }
+    track_label_->SetLabel(name);
+    RefreshCueList();
+    EnsureWaveform();
+    EnsureBpm();
+}
+
+void DeckPanel::OnPlay()
+{
+    if (auto result = service_.play(deck_index_); !result.has_value()) {
+        wxMessageBox(wxString::FromUTF8("No se pudo iniciar la reproducción."),
+                     wxString::FromUTF8(ohs::app_title().c_str()), wxOK | wxICON_ERROR);
+    }
+}
+
+void DeckPanel::OnPauseOrResume()
+{
+    const auto status = service_.snapshot(deck_index_).status;
+    auto result = status == ohs::audio::PlaybackStatus::paused ? service_.resume(deck_index_)
+                                                               : service_.pause(deck_index_);
+    if (!result.has_value()) {
+        wxMessageBox(wxString::FromUTF8("No se pudo cambiar el estado de reproducción."),
+                     wxString::FromUTF8(ohs::app_title().c_str()), wxOK | wxICON_ERROR);
+    }
+}
+
+void DeckPanel::OnStop()
+{
+    if (auto result = service_.stop(deck_index_); !result.has_value()) {
+        wxMessageBox(wxString::FromUTF8("No se pudo detener la reproducción."),
+                     wxString::FromUTF8(ohs::app_title().c_str()), wxOK | wxICON_ERROR);
+    }
+}
+
+void DeckPanel::OnEqChanged(const int band)
+{
+    const int percent = eq_sliders_[static_cast<size_t>(band)]->GetValue();
+    service_.set_eq_gain(deck_index_, band, static_cast<float>(percent) / 100.0F);
+    const wxString key =
+        wxString::Format("audio/eq_%s%d", deck_index_ == 1 ? "b" : "a", band);
+    config_.Write(key, percent);
+    config_.Flush();
+}
+
+void DeckPanel::EnsureWaveform()
+{
+    const std::filesystem::path path = service_.loaded_track_path(deck_index_);
+    if (path.empty()) {
+        waveform_data_.reset();
+        UpdateWaveform();
+        return;
+    }
+    const auto track_id = library_.track_id_by_path(path);
+    if (!track_id.has_value()) {
+        return; // pista fuera de la biblioteca: sin waveform
+    }
+    const auto cached = library_.waveform(*track_id);
+    if (cached.has_value() && cached->has_value()) {
+        waveform_data_ = std::move(**cached);
+        UpdateWaveform();
+        return;
+    }
+    // shortcut: reasignar el jthread hace join en el hilo de UI (congela con
+    // cambio rápido de pista); se corrige en VS-07.3.
+    // Worker: decodifica + calcula cubos + cachea en BD + publica por CallAfter.
+    waveform_thread_ = std::jthread([this, path, track_id = *track_id] {
+        auto audio = ohs::audio::load_audio_file(path);
+        if (!audio.has_value()) {
+            return;
+        }
+        auto buckets = ohs::audio::compute_waveform(*audio, 1200);
+        (void)library_.store_waveform(track_id, buckets);
+        CallAfter([this, buckets = std::move(buckets)]() mutable {
+            waveform_data_ = std::move(buckets);
+            UpdateWaveform();
+        });
+    });
+}
+
+void DeckPanel::UpdateWaveform()
+{
+    waveform_->SetBuckets(waveform_data_.has_value() ? *waveform_data_ : std::vector<float>{});
+}
+
+void DeckPanel::EnsureBpm()
+{
+    const std::filesystem::path path = service_.loaded_track_path(deck_index_);
+    if (path.empty()) {
+        bpm_ctrl_->SetValue("");
+        return;
+    }
+    const auto track_id = library_.track_id_by_path(path);
+    if (!track_id.has_value()) {
+        bpm_ctrl_->SetValue("");
+        return;
+    }
+    const auto info = library_.bpm_info(*track_id);
+    if (info.has_value() && info->has_value()) {
+        bpm_ctrl_->SetValue(wxString::Format("%.1f", (*info)->bpm));
+        return;
+    }
+    // shortcut: mismo patrón de join en UI al reasignar; VS-07.3 lo unifica.
+    // Worker: decodifica + estima + cachea + publica por CallAfter.
+    bpm_thread_ = std::jthread([this, path, track_id = *track_id] {
+        const auto audio = ohs::audio::load_audio_file(path);
+        if (!audio.has_value()) {
+            return;
+        }
+        const auto beat = ohs::audio::estimate_bpm(*audio);
+        if (beat.bpm <= 0.0) {
+            return;
+        }
+        (void)library_.store_bpm(track_id, {beat.bpm, beat.first_beat_offset});
+        CallAfter([this, bpm = beat.bpm] { bpm_ctrl_->SetValue(wxString::Format("%.1f", bpm)); });
+    });
+}
+
+void DeckPanel::OnSetBpm()
+{
+    const std::filesystem::path path = service_.loaded_track_path(deck_index_);
+    if (path.empty()) {
+        return;
+    }
+    const auto track_id = library_.track_id_by_path(path);
+    if (!track_id.has_value()) {
+        return;
+    }
+    double bpm = 0.0;
+    if (!bpm_ctrl_->GetValue().Trim().ToDouble(&bpm) || bpm <= 0.0) {
+        wxMessageBox(wxString::FromUTF8("Introduce un BPM válido (mayor que cero)."),
+                     wxString::FromUTF8(ohs::app_title().c_str()), wxOK | wxICON_ERROR);
+        return;
+    }
+    (void)library_.store_bpm(*track_id, {bpm, 0.0});
+    bpm_ctrl_->SetValue(wxString::Format("%.1f", bpm));
+    status_label_->SetLabel(wxString::Format("BPM fijado: %.1f", bpm));
+}
+
+void DeckPanel::RefreshCueList()
+{
+    cue_list_->Clear();
+    cue_track_id_.reset();
+    const std::filesystem::path path = service_.loaded_track_path(deck_index_);
+    if (path.empty()) {
+        return;
+    }
+    const auto track_id = library_.track_id_by_path(path);
+    if (!track_id.has_value()) {
+        return; // la pista cargada no proviene de la biblioteca
+    }
+    cue_track_id_ = *track_id;
+    const auto cues = library_.cue_points(*cue_track_id_);
+    if (!cues.has_value()) {
+        return;
+    }
+    for (const auto& cue : *cues) {
+        const int total = static_cast<int>(cue.position_seconds + 0.5);
+        cue_list_->Append(wxString::Format("%02d:%02d  %s", total / 60, total % 60,
+                                           wxString::FromUTF8(cue.name)));
+    }
+}
+
+void DeckPanel::OnMarkCue()
+{
+    if (!cue_track_id_.has_value()) {
+        wxMessageBox(wxString::FromUTF8("Carga una pista de la biblioteca en el deck para marcar cues."),
+                     wxString::FromUTF8(ohs::app_title().c_str()), wxOK | wxICON_INFORMATION);
+        return;
+    }
+    const double position = service_.snapshot(deck_index_).position_seconds;
+    if (auto result = library_.add_cue_point(*cue_track_id_, position, ""); !result.has_value()) {
+        wxMessageBox(wxString::FromUTF8("No se pudo marcar el cue (posición fuera de la pista)."),
+                     wxString::FromUTF8(ohs::app_title().c_str()), wxOK | wxICON_ERROR);
+        return;
+    }
+    RefreshCueList();
+}
+
+void DeckPanel::OnMarkLoop()
+{
+    if (!cue_track_id_.has_value()) {
+        wxMessageBox(wxString::FromUTF8("Carga una pista de la biblioteca en el deck para marcar loops."),
+                     wxString::FromUTF8(ohs::app_title().c_str()), wxOK | wxICON_INFORMATION);
+        return;
+    }
+    const double start = service_.snapshot(deck_index_).position_seconds;
+    if (auto result = library_.add_loop(*cue_track_id_, start, start + 8.0, "");
+        !result.has_value()) {
+        wxMessageBox(result.error() == ohs::library::LibraryError::out_of_range
+                         ? wxString::FromUTF8("El loop se sale de la pista.")
+                         : wxString::FromUTF8("No se pudo marcar el loop."),
+                     wxString::FromUTF8(ohs::app_title().c_str()), wxOK | wxICON_ERROR);
+        return;
+    }
+    RefreshCueList();
+}
+
+void DeckPanel::SetEventMode(const bool simplified)
+{
+    // Referencias nombradas (VS-07.2): oculta lo avanzado; la identidad, pista,
+    // estado, tiempos y transporte siguen visibles en modo evento (VS-05.4).
+    content_->Show(waveform_, !simplified);
+    waveform_->Show(!simplified); // doble seguro: el sizer y la ventana
+    content_->Show(bpm_row_, !simplified);
+    content_->Show(eq_row_, !simplified);
+    content_->Show(cues_section_, !simplified);
+    content_->Layout();
+}
+
+char DeckPanel::Letter() const noexcept
+{
+    return deck_index_ == 1 ? 'B' : 'A';
+}
+
+} // namespace ohs::ui
