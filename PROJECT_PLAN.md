@@ -1006,5 +1006,6 @@ Dos olas con tres agentes paralelos en la segunda, integración y validación de
 
 **Validación local:** build MSVC Release completo + **174/174 pruebas**. Correcciones de
 integración: una comparación condicional ambigua (`deck_panel.cpp`, literal sin `FromUTF8`).
-**Pendiente:** validación visual/manual del operador y confirmación de CI. Detalle en
-`docs/development/slices/VS-07.1-VS-07.5.md`.
+**CI verde confirmada** (run `49152723031`: Windows/MSVC 13m27s ✓, Linux/GCC 24m5s ✓).
+**Pendiente:** validación visual/manual del operador (layout, acentos, CLIP, resize, cambio rápido
+de pista). Detalle en `docs/development/slices/VS-07.1-VS-07.5.md`.
