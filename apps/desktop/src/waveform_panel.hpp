@@ -15,10 +15,14 @@ public:
 
     void SetBuckets(std::vector<float> buckets);
 
+    // Posición de reproducción normalizada [0,1]; un valor < 0 oculta el playhead.
+    void SetPlayhead(double normalized);
+
 private:
     void OnPaint();
 
     std::vector<float> buckets_; // pares [min,max]
+    double playhead_{-1.0};
 };
 
 } // namespace ohs::ui

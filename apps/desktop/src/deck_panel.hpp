@@ -9,9 +9,11 @@
 
 #include <array>
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <mutex>
 #include <optional>
 #include <thread>
 #include <vector>
@@ -42,6 +44,8 @@ public:
 
 private:
     void BuildUi();
+    // Arranca los workers persistentes de waveform y BPM (VS-07.3/07.4).
+    void StartWorkers();
     void OnFileLoaded(const wxString& name, std::expected<void, ohs::audio::LoadError>&& result);
     void OnPlay();
     void OnPauseOrResume();
@@ -81,10 +85,31 @@ private:
     wxBoxSizer* cues_section_ = nullptr;
 
     std::atomic_bool loading_{false};
-    // Últimos: workers de este deck; la destrucción del panel los espera (join).
+    // Carga síncrona: un hilo por petición; loading_ impide reasignarlo en marcha.
     std::optional<std::jthread> load_thread_;
-    std::optional<std::jthread> waveform_thread_;
-    std::optional<std::jthread> bpm_thread_;
+
+    // Trabajo pendiente para los workers persistentes (cola de 1: siempre
+    // queda solo el análisis más reciente).
+    struct TrackJob
+    {
+        std::filesystem::path path;
+        std::int64_t track_id{0};
+    };
+
+    // Workers de waveform/BPM (VS-07.3/07.4): un hilo por análisis vive mientras
+    // el panel; reasignar el jthread hacía join en el hilo de UI y congelaba con
+    // cambios rápidos de pista. La publicación (CallAfter) se descarta si la
+    // pista analizada ya no es la cargada en el deck.
+    std::mutex wave_mutex_;
+    std::condition_variable_any wave_cv_;
+    std::optional<TrackJob> wave_job_;
+    std::mutex bpm_mutex_;
+    std::condition_variable_any bpm_cv_;
+    std::optional<TrackJob> bpm_job_;
+    // Últimos en declararse: se destruyen primero y el join ocurre antes de
+    // destruir el mutex y la cola que el worker usa.
+    std::jthread waveform_worker_;
+    std::jthread bpm_worker_;
 };
 
 } // namespace ohs::ui

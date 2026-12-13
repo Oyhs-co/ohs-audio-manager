@@ -35,6 +35,70 @@ DeckPanel::DeckPanel(wxWindow* parent, ohs::app::PlaybackService& service, ohs::
     , deck_index_(deck_index)
 {
     BuildUi();
+    StartWorkers();
+}
+
+// Workers persistentes (VS-07.3/07.4): un hilo por análisis vive mientras el
+// panel y procesa siempre el trabajo más reciente de su cola (tamaño 1), así
+// los cambios rápidos de pista nunca hacen join en el hilo de UI. La
+// publicación por CallAfter se descarta si la pista analizada ya no es la
+// cargada en el deck (un worker atrasado no pisa los datos de la pista nueva).
+void DeckPanel::StartWorkers()
+{
+    waveform_worker_ = std::jthread([this](const std::stop_token stop) {
+        for (;;) {
+            std::unique_lock lock(wave_mutex_);
+            wave_cv_.wait(lock, stop, [this] { return wave_job_.has_value(); });
+            if (stop.stop_requested() || !wave_job_.has_value()) {
+                return;
+            }
+            auto job = std::move(*wave_job_);
+            wave_job_.reset();
+            lock.unlock();
+            auto audio = ohs::audio::load_audio_file(job.path);
+            if (!audio.has_value()) {
+                continue;
+            }
+            auto buckets = ohs::audio::compute_waveform(*audio, 1200);
+            (void)library_.store_waveform(job.track_id, buckets);
+            CallAfter([this, track_id = job.track_id, buckets = std::move(buckets)]() mutable {
+                const auto current = library_.track_id_by_path(service_.loaded_track_path(deck_index_));
+                if (current.has_value() && *current == track_id) {
+                    waveform_data_ = std::move(buckets);
+                    UpdateWaveform();
+                }
+            });
+        }
+    });
+
+    bpm_worker_ = std::jthread([this](const std::stop_token stop) {
+        for (;;) {
+            std::unique_lock lock(bpm_mutex_);
+            bpm_cv_.wait(lock, stop, [this] { return bpm_job_.has_value(); });
+            if (stop.stop_requested() || !bpm_job_.has_value()) {
+                return;
+            }
+            auto job = std::move(*bpm_job_);
+            bpm_job_.reset();
+            lock.unlock();
+            const auto audio = ohs::audio::load_audio_file(job.path);
+            if (!audio.has_value()) {
+                continue;
+            }
+            const auto beat = ohs::audio::estimate_bpm(*audio);
+            if (beat.bpm <= 0.0) {
+                continue;
+            }
+            (void)library_.store_bpm(job.track_id, {beat.bpm, beat.first_beat_offset});
+            CallAfter([this, track_id = job.track_id, bpm = beat.bpm] {
+                // El campo muestra el valor persistido y solo si la pista sigue cargada.
+                const auto current = library_.track_id_by_path(service_.loaded_track_path(deck_index_));
+                if (current.has_value() && *current == track_id) {
+                    bpm_ctrl_->SetValue(wxString::Format("%.1f", bpm));
+                }
+            });
+        }
+    });
 }
 
 void DeckPanel::BuildUi()
@@ -103,7 +167,7 @@ void DeckPanel::BuildUi()
     cue_buttons->Add(mark_cue_button, 0, wxRIGHT, 8);
     cue_buttons->Add(mark_loop_button, 0);
     cues_section_->Add(cue_buttons, 0, wxBOTTOM, 4);
-    cues_section_->Add(new wxStaticText(this, wxID_ANY, "Cues:"), 0, wxBOTTOM, 2);
+    cues_section_->Add(new wxStaticText(this, wxID_ANY, "Cues y loops:"), 0, wxBOTTOM, 2);
     cue_list_ = new wxListBox(this, wxID_ANY);
     cues_section_->Add(cue_list_, 1, wxEXPAND);
     content_->Add(cues_section_, 1, wxEXPAND | wxBOTTOM, 2);
@@ -142,6 +206,14 @@ void DeckPanel::RefreshStatus()
                               + wxString::Format("  (-%02d:%02d)", remaining / 60, remaining % 60));
     } else {
         time_label_->SetLabel(wxString());
+    }
+
+    // Playhead (VS-07.4): consumidor del contrato de WaveformPanel (normalizado
+    // [0,1]; valor < 0 lo oculta).
+    if (service_.has_track(deck_index_) && view.duration_seconds > 0.0) {
+        waveform_->SetPlayhead(view.position_seconds / view.duration_seconds);
+    } else {
+        waveform_->SetPlayhead(-1.0);
     }
 
     pause_button_->SetLabel(view.status == ohs::audio::PlaybackStatus::paused
@@ -241,21 +313,13 @@ void DeckPanel::EnsureWaveform()
         UpdateWaveform();
         return;
     }
-    // shortcut: reasignar el jthread hace join en el hilo de UI (congela con
-    // cambio rápido de pista); se corrige en VS-07.3.
-    // Worker: decodifica + calcula cubos + cachea en BD + publica por CallAfter.
-    waveform_thread_ = std::jthread([this, path, track_id = *track_id] {
-        auto audio = ohs::audio::load_audio_file(path);
-        if (!audio.has_value()) {
-            return;
-        }
-        auto buckets = ohs::audio::compute_waveform(*audio, 1200);
-        (void)library_.store_waveform(track_id, buckets);
-        CallAfter([this, buckets = std::move(buckets)]() mutable {
-            waveform_data_ = std::move(buckets);
-            UpdateWaveform();
-        });
-    });
+    // Encola y deja que el worker persistente procese el trabajo más reciente:
+    // nunca se reasigna un jthread en marcha (antes: join en UI, VS-07.3).
+    {
+        std::lock_guard lock(wave_mutex_);
+        wave_job_ = TrackJob{path, *track_id};
+    }
+    wave_cv_.notify_one();
 }
 
 void DeckPanel::UpdateWaveform()
@@ -280,20 +344,12 @@ void DeckPanel::EnsureBpm()
         bpm_ctrl_->SetValue(wxString::Format("%.1f", (*info)->bpm));
         return;
     }
-    // shortcut: mismo patrón de join en UI al reasignar; VS-07.3 lo unifica.
-    // Worker: decodifica + estima + cachea + publica por CallAfter.
-    bpm_thread_ = std::jthread([this, path, track_id = *track_id] {
-        const auto audio = ohs::audio::load_audio_file(path);
-        if (!audio.has_value()) {
-            return;
-        }
-        const auto beat = ohs::audio::estimate_bpm(*audio);
-        if (beat.bpm <= 0.0) {
-            return;
-        }
-        (void)library_.store_bpm(track_id, {beat.bpm, beat.first_beat_offset});
-        CallAfter([this, bpm = beat.bpm] { bpm_ctrl_->SetValue(wxString::Format("%.1f", bpm)); });
-    });
+    // Encola en el worker persistente (mismo patrón que EnsureWaveform).
+    {
+        std::lock_guard lock(bpm_mutex_);
+        bpm_job_ = TrackJob{path, *track_id};
+    }
+    bpm_cv_.notify_one();
 }
 
 void DeckPanel::OnSetBpm()
@@ -338,6 +394,17 @@ void DeckPanel::RefreshCueList()
         const int total = static_cast<int>(cue.position_seconds + 0.5);
         cue_list_->Append(wxString::Format("%02d:%02d  %s", total / 60, total % 60,
                                            wxString::FromUTF8(cue.name)));
+    }
+    // Los loops también son estado visible del deck (VS-07.4); misma lista.
+    const auto loops = library_.loops(*cue_track_id_);
+    if (loops.has_value()) {
+        for (const auto& loop : *loops) {
+            const int start = static_cast<int>(loop.start_seconds + 0.5);
+            const int end = static_cast<int>(loop.end_seconds + 0.5);
+            cue_list_->Append(wxString::Format("Loop %02d:%02d-%02d:%02d  %s", start / 60,
+                                               start % 60, end / 60, end % 60,
+                                               wxString::FromUTF8(loop.name)));
+        }
     }
 }
 
