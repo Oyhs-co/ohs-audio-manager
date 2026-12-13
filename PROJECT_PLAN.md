@@ -438,7 +438,7 @@ ohs-audio-manager/
 
 #### VS-07.1 — Corregir codificación UTF-8
 
-- **Prioridad:** alta. **Estado:** Causas raíz confirmadas (Pendiente).
+- **Prioridad:** alta. **Estado:** Implementado (`/utf-8` global + `FromUTF8`/`wxConvUTF8` en todo el código extraído; validación visual manual del operador pendiente en Windows/Linux).
 - **Descripción:** la captura de v0.8.0 muestra `AÃ±adir pista`, `Marcar cue aquÃ­`, `Descontrol â€“ 02:53`. Mecanismos verificados por inspección:
   1. **Literales estrechos**: los botones/diálogos usan literales `char*` UTF-8 en el fuente, pero **ningún CMakeLists define `/utf-8`** (MSVC asume codepage del sistema, 1252) y `wxString(const char*)` decodifica con el locale ANSI → mojibake en toda la UI estática. En la misma UI los datos (nombres de dispositivo, títulos de biblioteca) sí usan `wxString::FromUTF8` explícito y se muestran bien.
   2. **Nombres de pista**: `name.ToStdString()` (conversión dependiente del locale) al cargar → `wxString::FromUTF8(view.track_name)` al mostrar (§PollPlaybackStatus): doble conversión incompatible que corrompe "–", tildes, etc.
@@ -452,7 +452,7 @@ ohs-audio-manager/
 
 #### VS-07.2 — Rediseño de la superficie DJ
 
-- **Prioridad:** alta. **Estado:** Pendiente.
+- **Prioridad:** alta. **Estado:** Implementado (layout A|Mixer|B, paridad auditada, CLIP del master; validación visual manual pendiente).
 - **Descripción:** la UI concentra todos los controles en filas horizontales con un solo selector de deck A/B. Rediseñar en decks visuales independientes (A y B con identidad y estado propios) + mixer central (fader A, fader B, crossfader, EQ, master, cue/PFL, medidores) + biblioteca con acción "cargar en A"/"cargar en B". Mostrar por deck: pista, estado, tiempo transcurrido/restante, BPM, posición, cues, loops, waveform, transporte.
 - **Justificación:** operar DJ requiere ver ambos decks a la vez; el estado compartido actual es fuente de errores en vivo.
 - **Archivos:** `apps/desktop/src/main.cpp` y los paneles resultantes de VS-07.5; `core/application/playback_service.*` (ya expone `snapshot(deck_index)` por deck; no requiere cambios de motor salvo telemetría faltante).
@@ -463,7 +463,7 @@ ohs-audio-manager/
 
 #### VS-07.3 — Waveform visible y sincronizada
 
-- **Prioridad:** alta. **Estado:** Causas confirmadas (Pendiente).
+- **Prioridad:** alta. **Estado:** Implementado (visible por deck con altura mínima, playhead sincronizado a 50 ms, worker persistente + cola de 1 sin congelar UI; validación manual pendiente).
 - **Descripción / hallazgos verificados:**
   - `WaveformPanel` se añade con **proporción 0** y **sin `SetMinSize`/altura mínima** → el sizer le da altura casi nula (no es un problema de repintado: el panel dibuja, pero no hay región visible).
   - El panel **no recibe la posición de reproducción** (solo `buckets`): no hay playhead.
@@ -477,7 +477,7 @@ ohs-audio-manager/
 
 #### VS-07.4 — Estado individual por deck
 
-- **Prioridad:** alta. **Estado:** Pendiente.
+- **Prioridad:** alta. **Estado:** Implementado (estado completo por deck sin selector; picos por deck requieren telemetría nueva del mixer — excluido de la fase).
 - **Descripción:** hoy una única etiqueta `status_` muestra el estado **solo del deck seleccionado** (sondeo cada 50 ms). Cada deck debe mostrar de forma permanente: nombre de pista, duración, tiempo transcurrido/restante, BPM, estado, posición, cue, loop e indicadores de nivel/clipping. `PlaybackService::snapshot(deck_index)` ya expone la mayor parte; falta exponer BPM del deck cargado y estado de cue/loop por deck en la vista.
 - **Justificación:** operar sin ver el deck no seleccionado es inviable en directo.
 - **Archivos:** `apps/desktop/src/main.cpp` (o `DeckPanel` de VS-07.5), `core/application/playback_service.hpp` (extensión de `PlaybackView` si falta dato).
@@ -488,7 +488,7 @@ ohs-audio-manager/
 
 #### VS-07.5 — Modularización de `main.cpp`
 
-- **Prioridad:** alta. **Estado:** Confirmado como deuda (Pendiente).
+- **Prioridad:** alta. **Estado:** Implementado (`main.cpp` 1520→123 líneas; `MainFrame` + 7 componentes en `apps/desktop/src/` bajo `ohs::ui`; paridad verificada).
 - **Descripción:** `apps/desktop/src/main.cpp` tiene **51.271 bytes** con toda la UI, hilos de trabajo, biblioteca, playlists, BPM, MIDI, configuración y modo evento en una única clase `Frame`. Extraer componentes: `MainFrame`, `DeckPanel`, `MixerPanel`, `LibraryPanel`, `PlaylistPanel`, `WaveformPanel` (ya existe), `MidiPanel`, `LightingPanel` (VS-09.1), `EventPanel` (VS-09.2), `SettingsPanel` (nombres propuestos, no obligatorios). La lógica de negocio queda fuera de los paneles; los paneles se comunican por servicios/modelos/eventos, sin acoplamientos.
 - **Justificación:** mantenibilidad y testabilidad; prerrequisito del rediseño (VS-07.2) y de la UI moderna (Fase 08).
 - **Archivos:** `apps/desktop/src/main.cpp` → nuevos `.hpp/.cpp` en `apps/desktop/`; `apps/desktop/CMakeLists.txt`.
@@ -890,14 +890,14 @@ Verificar siempre la versión y licencia de la release concreta incorporada (reg
 
 ## 24. Estado y siguiente paso
 
-**Estado:** Fases 00–05 implementadas (v0.8.0). **Fase 06 completa y verificada**: build MSVC local + 174/174 pruebas, y **CI verde en Windows/MSVC y Linux/GCC** (run `49013733976`, commit `8e62c68`). En curso: Fase 07 (usabilidad y estructura de interfaz).
+**Estado:** Fases 00–06 completas y verificadas (v0.8.0; CI verde en ambos jobs). **Fase 07 implementada y validada localmente** (build MSVC Release + 174/174): `main.cpp` modularizado (1520→123 líneas), UTF-8 corregido en toda la UI, superficie DJ rediseñada (A|Mixer|B) con estado individual por deck y waveform sincronizada por playhead; corrección adelantada del use-after-free del handler MIDI. Pendientes de la fase: validación visual/manual del operador (layout, CLIP, acentos, resize, cambio rápido de pista) y confirmación de CI en el push.
 
 **Siguiente trabajo recomendado, en orden estricto:**
 
-1. ✅ CI verde confirmada (VS-06.0 cerrada).
-2. **Fase 07 en curso** — VS-07.5 (extracción de `main.cpp`) + VS-07.1 (UTF-8: `/utf-8` global aplicado + conversiones explícitas en la UI) + esqueleto VS-07.2; luego VS-07.3/07.4 sobre los paneles extraídos.
+1. **Validación manual de la Fase 07** por el operador (checklist de paridad + visual; UTF-8 en Windows/Linux).
+2. **Fase 08** — Sistema visual y controles personalizados (VS-08.1 tema → VS-08.2 base de controles → migración incremental VS-08.5; VS-08.6 evaluación wxWidgets en paralelo).
 3. **Ejecutar la sección de audio de `hardware_validation.md`** con la salida integrada (VS-06.6 parcial).
-4. Continuar por prioridad según §25 (P2 → P3 → P4).
+4. Continuar por prioridad según §25 (P3 → P4).
 
 No implementar los rediseños de interfaz (Fases 07–08) sin la CI validada, ni declarar el producto listo para eventos reales sin VS-06.6.
 
@@ -984,3 +984,27 @@ Implementada en tres frentes paralelos (motor de audio, iluminación, integraci�
 **Validación local (MSVC 2022, Release, backend null):** build completo en verde y **174/174 pruebas** (unitarias + soak 60 s). Correcciones de integración: `#include <wx/spinctrl.h>` (tipo incompleto en el panel), helper de test convertido a prvalue (tipos no copiables), calentamiento del test de BeatSync (latencia de arranque del hilo) y ruta de BD no abrible en el test de fachada.
 
 **Pendiente de la fase:** ejecución de las pruebas físicas de audio por el operador, receptor sACN real. CI verde confirmada tras el push (run `49013733976`: Windows/MSVC 11m ✓, Linux/GCC 19m ✓). Detalle completo en `docs/development/slices/VS-06.0-VS-06.6.md`.
+
+### 26.6. Ejecución de la Fase 07 (2026-12-13)
+
+Dos olas con tres agentes paralelos en la segunda, integración y validación del orquestador:
+
+- **VS-07.5:** `main.cpp` 1520→123 líneas; `MainFrame`, `DeckPanel` (A/B), `MixerPanel`,
+  `LibraryPanel`, `PlaylistPanel`, `WaveformPanel`, `LightingPanel` bajo `ohs::ui` en
+  `apps/desktop/src/`. Modo evento por referencias nombradas (elimina la fragilidad de índices
+  posicionales). Paridad auditada contra el Frame antiguo.
+- **VS-07.1:** `/utf-8` global (MSVC) + `wxString::FromUTF8(...)` para literales con no-ASCII +
+  `ToStdString(wxConvUTF8)` para datos salientes + `PathFromLibrary` (rutas UTF-8 desde la BD).
+- **VS-07.2:** layout clásico A|Mixer|B, mínimo 1280×720, carga directa a A/B, indicador CLIP del
+  master (≥0.995, nivel crudo), `RefreshPlaylists()` conserva la selección.
+- **VS-07.3:** playhead (`SetPlayhead`, repinta solo si cambia, nada cacheado) + worker persistente
+  con cola de 1 (fin del congelamiento por reasignación de `jthread` en UI).
+- **VS-07.4:** estado completo por deck (pista, estado, tiempos con restante, BPM sin carrera entre
+  workers, cues y loops), consumo del playhead.
+- **Corrección adelantada (bug de VS-10.2):** `wxEVT_CLOSE_WINDOW` → `stop_capture()`; eliminado el
+  use-after-free del handler MIDI.
+
+**Validación local:** build MSVC Release completo + **174/174 pruebas**. Correcciones de
+integración: una comparación condicional ambigua (`deck_panel.cpp`, literal sin `FromUTF8`).
+**Pendiente:** validación visual/manual del operador y confirmación de CI. Detalle en
+`docs/development/slices/VS-07.1-VS-07.5.md`.
