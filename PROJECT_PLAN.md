@@ -355,7 +355,7 @@ ohs-audio-manager/
 
 #### VS-06.0 — Restaurar CI verde
 
-- **Prioridad:** crítica (bloqueante de todo el plan). **Estado:** Implementado (build MSVC local + 174/174 ctest; confirmación GCC pendiente del push a CI).
+- **Prioridad:** crítica (bloqueante de todo el plan). **Estado:** Implementado y **verificado**: CI verde en Windows/MSVC (11m) y Linux/GCC (19m) — run `49013733976`.
 - **Descripción:** `main` no compila en Linux/GCC 14: `wav_loader.cpp:142` usa `std::sqrt` sin `#include <cmath>` (MSVC lo resuelve por include transitivo; GCC no). Runs fallidos: `48998394175` (HEAD `d4a93e6`) y `48978337447`. Windows/MSVC verde.
 - **Justificación:** ningún slice puede declararse cerrado con "CI verde" si la CI está roja; el fallo demuestra que solo compilar en MSVC no garantiza portabilidad.
 - **Archivos:** `modules/audio_engine/src/wav_loader.cpp` (añadir `<cmath>`), `tests/unit` (compilación).
@@ -890,15 +890,14 @@ Verificar siempre la versión y licencia de la release concreta incorporada (reg
 
 ## 24. Estado y siguiente paso
 
-**Estado:** Fases 00–05 implementadas (v0.8.0). **Fase 06 implementada y validada localmente** (build MSVC Release completo + 174/174 pruebas en verde, incluido el soak de 60 s): CI corregida para GCC (`<cmath>`), ciclo de vida de buffers rediseñado (triple buffer CAS), callback por tramos, importación transaccional, BeatSync/SequencePlayer robustos, e iluminación integrada con fachada y panel provisional. Pendientes de la fase: confirmación de CI verde en el push (GCC), ejecución de las pruebas físicas de audio (VS-06.6, sección 1) y receptor sACN real.
+**Estado:** Fases 00–05 implementadas (v0.8.0). **Fase 06 completa y verificada**: build MSVC local + 174/174 pruebas, y **CI verde en Windows/MSVC y Linux/GCC** (run `49013733976`, commit `8e62c68`). En curso: Fase 07 (usabilidad y estructura de interfaz).
 
 **Siguiente trabajo recomendado, en orden estricto:**
 
-1. **Push y confirmación de CI verde** en Windows/MSVC y Linux/GCC (cierra VS-06.0).
-2. **Ejecutar la sección de audio de `hardware_validation.md`** con la salida integrada (VS-06.6 parcial).
-3. **VS-07.1** — Corregir UTF-8 (causas raíz ya verificadas: `/utf-8` + conversiones explícitas).
-4. **VS-07.5** — Modularizar `main.cpp` (prerrequisito del rediseño).
-5. Continuar por prioridad según §25 (P2 → P3 → P4).
+1. ✅ CI verde confirmada (VS-06.0 cerrada).
+2. **Fase 07 en curso** — VS-07.5 (extracción de `main.cpp`) + VS-07.1 (UTF-8: `/utf-8` global aplicado + conversiones explícitas en la UI) + esqueleto VS-07.2; luego VS-07.3/07.4 sobre los paneles extraídos.
+3. **Ejecutar la sección de audio de `hardware_validation.md`** con la salida integrada (VS-06.6 parcial).
+4. Continuar por prioridad según §25 (P2 → P3 → P4).
 
 No implementar los rediseños de interfaz (Fases 07–08) sin la CI validada, ni declarar el producto listo para eventos reales sin VS-06.6.
 
@@ -984,4 +983,4 @@ Implementada en tres frentes paralelos (motor de audio, iluminación, integraci�
 
 **Validación local (MSVC 2022, Release, backend null):** build completo en verde y **174/174 pruebas** (unitarias + soak 60 s). Correcciones de integración: `#include <wx/spinctrl.h>` (tipo incompleto en el panel), helper de test convertido a prvalue (tipos no copiables), calentamiento del test de BeatSync (latencia de arranque del hilo) y ruta de BD no abrible en el test de fachada.
 
-**Pendiente de la fase:** confirmación de CI verde en el push (GCC), ejecución de las pruebas físicas de audio por el operador, receptor sACN real. Detalle completo en `docs/development/slices/VS-06.0-VS-06.6.md`.
+**Pendiente de la fase:** ejecución de las pruebas físicas de audio por el operador, receptor sACN real. CI verde confirmada tras el push (run `49013733976`: Windows/MSVC 11m ✓, Linux/GCC 19m ✓). Detalle completo en `docs/development/slices/VS-06.0-VS-06.6.md`.
