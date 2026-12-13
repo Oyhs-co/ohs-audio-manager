@@ -10,6 +10,11 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# VS-07.1: charset de fuente y ejecución UTF-8. Los literales de la UI son UTF-8;
+# sin esto MSVC asume la codepage del sistema y las cadenas salen mojibake.
+if(MSVC)
+    add_compile_options(/utf-8)
+endif()
 # Todo estático salvo decisión explícita en contra (RtMidi activa shared en su
 # CMakeLists y contaminaría el resto de dependencias).
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
