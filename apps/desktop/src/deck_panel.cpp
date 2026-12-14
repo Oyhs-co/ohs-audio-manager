@@ -1,5 +1,7 @@
 #include "deck_panel.hpp"
 
+#include "theme.hpp"
+#include "transport_button.hpp"
 #include "waveform_panel.hpp"
 
 #include <wx/fileconf.h>
@@ -103,25 +105,48 @@ void DeckPanel::StartWorkers()
 
 void DeckPanel::BuildUi()
 {
+    const auto role = deck_index_ == 1 ? DeckRole::kB : DeckRole::kA;
+    const Theme& theme = kDefaultTheme;
+
+    // Etapa 1 (VS-08.5): contenedor del deck con el tema; la identidad visual
+    // es el acento del deck (A azul / B naranja) en título y cabecera.
+    ApplyTheme(this, theme.surface_bg, theme.text_primary);
     content_ = new wxBoxSizer(wxVERTICAL);
 
-    content_->Add(new wxStaticText(this, wxID_ANY, wxString::Format("Deck %c", Letter())), 0, wxBOTTOM, 4);
+    auto make_label = [this, &theme](const wxString& text, const std::uint32_t color) {
+        auto* label = new wxStaticText(this, wxID_ANY, text);
+        label->SetForegroundColour(Theme::Color(color));
+        label->SetFont(theme.BaseFont(*this));
+        return label;
+    };
 
-    track_label_ = new wxStaticText(this, wxID_ANY, wxString());
+    auto* deck_title = make_label(wxString::Format("Deck %c", Letter()), theme.Accent(role));
+    deck_title->SetFont(Theme::Font(theme.text_size_large, *this, wxFONTWEIGHT_BOLD));
+    content_->Add(deck_title, 0, wxBOTTOM, 2);
+
+    // Línea de acento del deck: identidad visual sin recursos de terceros.
+    auto* accent_line = new wxPanel(this, wxID_ANY);
+    accent_line->SetBackgroundColour(Theme::Color(theme.Accent(role)));
+    accent_line->SetMinSize(wxSize(-1, Theme::Dips(*this, 2)));
+    content_->Add(accent_line, 0, wxEXPAND | wxBOTTOM, Theme::Dips(*this, theme.spacing_s));
+
+    track_label_ = make_label(wxString(), theme.text_primary);
     content_->Add(track_label_, 0, wxBOTTOM, 2);
-    status_label_ = new wxStaticText(this, wxID_ANY, wxString());
+    status_label_ = make_label(wxString(), theme.text_secondary);
     content_->Add(status_label_, 0, wxBOTTOM, 2);
-    time_label_ = new wxStaticText(this, wxID_ANY, wxString());
+    time_label_ = make_label(wxString(), theme.text_secondary);
     content_->Add(time_label_, 0, wxBOTTOM, 6);
 
+    // Transporte temático (etapa 8): iconos play/pausa/stop sobre ThemedButton;
+    // emiten wxEVT_BUTTON, así que los Binds no cambian.
     auto* transport = new wxBoxSizer(wxHORIZONTAL);
-    play_button_ = new wxButton(this, wxID_ANY, "&Reproducir");
+    play_button_ = new TransportButton(this, TransportButton::Symbol::kPlay, "&Reproducir");
     play_button_->Enable(false);
     play_button_->Bind(wxEVT_BUTTON, [this](auto&) { OnPlay(); });
-    pause_button_ = new wxButton(this, wxID_ANY, "&Pausar");
+    pause_button_ = new TransportButton(this, TransportButton::Symbol::kPause, "&Pausar");
     pause_button_->Enable(false);
     pause_button_->Bind(wxEVT_BUTTON, [this](auto&) { OnPauseOrResume(); });
-    stop_button_ = new wxButton(this, wxID_ANY, "&Detener");
+    stop_button_ = new TransportButton(this, TransportButton::Symbol::kStop, "&Detener");
     stop_button_->Enable(false);
     stop_button_->Bind(wxEVT_BUTTON, [this](auto&) { OnStop(); });
     transport->Add(play_button_, 0, wxRIGHT, 4);
@@ -129,13 +154,13 @@ void DeckPanel::BuildUi()
     transport->Add(stop_button_, 0);
     content_->Add(transport, 0, wxBOTTOM, 6);
 
-    // Waveform de ESTE deck (VS-07.2): proporción > 0 para que sea visible
-    // (VS-07.3 parcial; el playhead y el hilo reutilizable llegan en VS-07.3).
-    waveform_ = new WaveformPanel(this);
+    // Waveform de ESTE deck (VS-07.2): proporción > 0 para que sea visible;
+    // el acento de las barras sigue el rol del deck (VS-08.5 etapa 7).
+    waveform_ = new WaveformPanel(this, role);
     content_->Add(waveform_, 2, wxEXPAND | wxBOTTOM, 6);
 
     bpm_row_ = new wxBoxSizer(wxHORIZONTAL);
-    bpm_row_->Add(new wxStaticText(this, wxID_ANY, "BPM:"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
+    bpm_row_->Add(make_label("BPM:", theme.text_secondary), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
     bpm_ctrl_ = new wxTextCtrl(this, wxID_ANY, wxString());
     bpm_row_->Add(bpm_ctrl_, 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 6);
     auto* set_bpm_button = new wxButton(this, wxID_ANY, "&Fijar BPM");
@@ -143,11 +168,12 @@ void DeckPanel::BuildUi()
     bpm_row_->Add(set_bpm_button, 0, wxALIGN_CENTRE_VERTICAL);
     content_->Add(bpm_row_, 0, wxBOTTOM, 6);
 
-    // EQ de tres bandas de este deck (VS-02.6): ya no depende del selector global.
+    // EQ de tres bandas de este deck (VS-02.6): los wxSlider nativos siguen en
+    // esta ola; su migración a ThemedSlider la hará el orquestador (etapa 5).
     eq_row_ = new wxBoxSizer(wxHORIZONTAL);
     const wxString eq_labels[] = {"Graves:", "Medios:", "Agudos:"};
     for (int band = 0; band < ohs::dsp::ThreeBandEq::kBandCount; ++band) {
-        eq_row_->Add(new wxStaticText(this, wxID_ANY, eq_labels[band]), 0,
+        eq_row_->Add(make_label(eq_labels[band], theme.text_secondary), 0,
                      wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
         eq_sliders_[static_cast<size_t>(band)] = new wxSlider(
             this, wxID_ANY, PercentFromGain(service_.eq_gain(deck_index_, band)), 0, 100);
@@ -167,7 +193,7 @@ void DeckPanel::BuildUi()
     cue_buttons->Add(mark_cue_button, 0, wxRIGHT, 8);
     cue_buttons->Add(mark_loop_button, 0);
     cues_section_->Add(cue_buttons, 0, wxBOTTOM, 4);
-    cues_section_->Add(new wxStaticText(this, wxID_ANY, "Cues y loops:"), 0, wxBOTTOM, 2);
+    cues_section_->Add(make_label("Cues y loops:", theme.text_secondary), 0, wxBOTTOM, 2);
     cue_list_ = new wxListBox(this, wxID_ANY);
     cues_section_->Add(cue_list_, 1, wxEXPAND);
     content_->Add(cues_section_, 1, wxEXPAND | wxBOTTOM, 2);
@@ -216,9 +242,17 @@ void DeckPanel::RefreshStatus()
         waveform_->SetPlayhead(-1.0);
     }
 
-    pause_button_->SetLabel(view.status == ohs::audio::PlaybackStatus::paused
-                                ? wxString::FromUTF8("&Reanudar")
-                                : wxString::FromUTF8("&Pausar"));
+    // Pausar/Reanudar: glifo y nombre accesible; solo al cambiar (el sondeo es
+    // de 50 ms y el SetLabel temático repinta).
+    const bool paused = view.status == ohs::audio::PlaybackStatus::paused;
+    const wxString pause_label =
+        paused ? wxString::FromUTF8("&Reanudar") : wxString::FromUTF8("&Pausar");
+    if (pause_button_->GetLabel() != pause_label) {
+        pause_button_->SetLabel(pause_label);
+        pause_button_->SetSymbol(paused ? TransportButton::Symbol::kPlay
+                                        : TransportButton::Symbol::kPause);
+        pause_button_->SetToolTip(wxControl::GetLabelText(pause_label));
+    }
     play_button_->Enable(service_.has_track(deck_index_));
     pause_button_->Enable(view.status == ohs::audio::PlaybackStatus::playing
                           || view.status == ohs::audio::PlaybackStatus::paused);
