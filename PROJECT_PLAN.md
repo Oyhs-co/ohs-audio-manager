@@ -537,7 +537,7 @@ Decisión: **mantener wxWidgets** (no migrar a Qt/JUCE/ImGui) y modernizar con a
 
 #### VS-08.6 — Evaluar wxWidgets 3.3.4
 
-- **Prioridad:** media. **Estado:** Pendiente (documentación + seguimiento).
+- **Prioridad:** media. **Estado:** Implementado (`docs/architecture/wxwidgets-3.3-evaluation.md` + ADR-014; APIs gráficas necesarias verificadas también en 3.2.x — la decisión no depende de APIs exclusivas de 3.3; Wayland no verificado, declarado).
 - **Descripción:** wxWidgets 3.3.x es rama de desarrollo (no estable 3.2.x): API/ABI no garantizada entre releases de la rama. Documentar en `legal/DEPENDENCY_LICENSES.md`/ADR: versión exacta ya registrada; motivo para mantenerla (necesidades de 3.3: verificar si algún API usado no existe en 3.2 antes de decidir); riesgos de actualización; comportamiento MSVC/GCC; diferencias de renderizado; Wayland vs X11 vs Windows. Estrategia: mantener el tag fijado; evaluar cada nueva release 3.3.x antes de subir; no bajar a 3.2 automáticamente — comparar primero.
 - **Dependencias:** ninguna. **Criterios:** documento con la evaluación y política de actualización. **Evidencia:** ADR o sección legal.
 

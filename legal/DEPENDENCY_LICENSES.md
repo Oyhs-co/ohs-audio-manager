@@ -14,6 +14,7 @@ Estado: inventario inicial (VS-00.4). Auditoría completa con ScanCode Toolkit p
 - **Forma de integración:** CMake FetchContent, descarga desde GitHub y compilación desde fuente junto con el proyecto (mismo toolchain, estático).
 - **Redistribución:** al distribuir binarios, la licencia wxWindows exige acompañarlos con el texto de la licencia y los avisos correspondientes. No obliga a publicar el código propietario de la aplicación.
 - **Nota sobre la serie 3.3:** el propio proyecto la describe como rama con cambios de API/ABI no garantizados entre releases; por eso se fija el tag exacto y las actualizaciones se registran aquí.
+- **Nota de evaluación (VS-08.6, 2026-12-13):** la evaluación de la rama 3.3 y la política de actualización están en `docs/architecture/wxwidgets-3.3-evaluation.md`; la decisión de tema y controles gráficos propios sobre wx, en `docs/architecture/adr/ADR-014-sistema-de-tema-y-controles-graficos-propios.md`.
 
 ## GoogleTest
 
