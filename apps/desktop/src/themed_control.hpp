@@ -47,6 +47,10 @@ public:
     // también como etiqueta de controles sin texto visible (medidor, waveform).
     void SetAccessibleLabel(const wxString& label);
 
+    // Controles mudos (medidores): desactiva los handlers de ratón de la base
+    // sin exponer sus nombres privados. Idempotente.
+    void SetInteractive(bool interactive);
+
 protected:
     const Theme& theme_;
     InteractiveState state_;
@@ -85,8 +89,11 @@ private:
 
     [[nodiscard]] bool ClientContains(const wxPoint& pos) const;
     void ReleaseCaptureIfHeld();
+    void BindMouseHandlers();
+    void UnbindMouseHandlers();
 
     double value_ = 0.0;
+    bool interactive_ = false;
     // Evita ReleaseMouse sin captura (wx lo permite, pero no es gratis).
     bool capturing_ = false;
     // Space/Enter presionado con foco: presiona al bajar y activa al soltar.

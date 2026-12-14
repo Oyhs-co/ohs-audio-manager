@@ -10,6 +10,10 @@ add_executable(ohs-audio-manager
     src/theme.cpp
     src/themed_control.cpp
     src/themed_button.cpp
+src/transport_button.cpp
+    src/themed_slider.cpp
+    src/crossfader.cpp
+    src/level_meter.cpp
 )
 target_link_libraries(ohs-audio-manager PRIVATE wx::core wx::base audio_engine playback_service lighting_service deck_engine dsp_engine library_manager midi_engine logging)
 target_include_directories(ohs-audio-manager PRIVATE ${PROJECT_SOURCE_DIR}/apps/desktop/include)

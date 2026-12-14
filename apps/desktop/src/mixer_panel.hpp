@@ -8,9 +8,15 @@ class wxFileConfig;
 
 namespace ohs::ui {
 
+class Crossfader;
+class LevelMeter;
+class ThemedSlider;
+
 // Columna central de la superficie DJ (VS-07.2): volumen master, faders A/B,
 // crossfader, medidores L/R y cue, preescucha por deck y limitador. Solo enlaza
 // widgets con PlaybackService; sin lógica de negocio.
+// VS-08.5 etapas 3/4/6: sliders, crossfader y medidores son controles temáticos
+// (los medidores, verticales). El EQ NO vive aquí: es de DeckPanel (etapa 5).
 class MixerPanel final : public wxPanel
 {
 public:
@@ -25,24 +31,24 @@ public:
 
 private:
     void OnVolumeChanged();
-    void OnFaderChanged(int deck_index, wxSlider* slider);
+    void OnFaderChanged(int deck_index, ThemedSlider* slider);
     void OnCrossfaderChanged();
     void OnCueChanged(int deck_index, wxCheckBox* checkbox);
     void OnLimiterChanged();
 
     ohs::app::PlaybackService& service_;
     wxFileConfig& config_;
-    wxSlider* volume_slider_ = nullptr;
+    ThemedSlider* volume_slider_ = nullptr;
     wxStaticText* volume_label_ = nullptr;
-    wxSlider* fader_a_ = nullptr;
-    wxSlider* fader_b_ = nullptr;
-    wxSlider* crossfader_ = nullptr;
+    ThemedSlider* fader_a_ = nullptr;
+    ThemedSlider* fader_b_ = nullptr;
+    Crossfader* crossfader_ = nullptr;
     wxCheckBox* cue_a_ = nullptr;
     wxCheckBox* cue_b_ = nullptr;
-    wxGauge* level_left_ = nullptr;
-    wxGauge* level_right_ = nullptr;
-    wxGauge* cue_level_left_ = nullptr;
-    wxGauge* cue_level_right_ = nullptr;
+    LevelMeter* level_left_ = nullptr;
+    LevelMeter* level_right_ = nullptr;
+    LevelMeter* cue_level_left_ = nullptr;
+    LevelMeter* cue_level_right_ = nullptr;
     wxStaticText* clip_label_ = nullptr;
     bool clip_active_ = false; // evita reescribir el label en cada sondeo de 50 ms
     wxCheckBox* limiter_ = nullptr;

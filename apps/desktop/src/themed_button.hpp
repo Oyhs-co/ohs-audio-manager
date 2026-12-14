@@ -9,7 +9,8 @@ namespace ohs::ui {
 // des-presiona, reentrar con el botón pulsado lo vuelve a presionar, y soltar
 // dentro activa (soltar fuera cancela). Space/Enter con foco activan al soltar.
 // Emite wxEVT_BUTTON estándar, así que los paneles migran sin cambiar sus Bind.
-class ThemedButton final : public ThemedControl
+// No `final`: TransportButton es una especialización legítima (VS-08.5, etapa 8).
+class ThemedButton : public ThemedControl
 {
 public:
     ThemedButton(wxWindow* parent, const wxString& label, wxWindowID id = wxID_ANY,

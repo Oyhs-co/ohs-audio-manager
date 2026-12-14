@@ -32,16 +32,45 @@ ThemedControl::ThemedControl(wxWindow* parent, wxWindowID id, const wxPoint& pos
 #endif
 
     Bind(wxEVT_PAINT, [this](wxPaintEvent&) { OnPaint(); });
-    Bind(wxEVT_LEFT_DOWN, &ThemedControl::OnLeftDown, this);
-    Bind(wxEVT_LEFT_UP, &ThemedControl::OnLeftUp, this);
-    Bind(wxEVT_MOTION, &ThemedControl::OnMotion, this);
-    Bind(wxEVT_ENTER_WINDOW, &ThemedControl::OnEnterWindow, this);
-    Bind(wxEVT_LEAVE_WINDOW, &ThemedControl::OnLeaveWindow, this);
+    BindMouseHandlers();
+    interactive_ = true;
     Bind(wxEVT_MOUSE_CAPTURE_LOST, &ThemedControl::OnCaptureLost, this);
     Bind(wxEVT_SET_FOCUS, &ThemedControl::OnFocusChange, this);
     Bind(wxEVT_KILL_FOCUS, &ThemedControl::OnFocusChange, this);
     Bind(wxEVT_KEY_DOWN, &ThemedControl::OnKeyDown, this);
     Bind(wxEVT_KEY_UP, &ThemedControl::OnKeyUp, this);
+}
+
+void ThemedControl::SetInteractive(bool interactive)
+{
+    if (interactive == interactive_) {
+        return; // idempotente: medidores mudos y controles normales no repiten binds
+    }
+    if (interactive) {
+        BindMouseHandlers();
+    } else {
+        ReleaseCaptureIfHeld();
+        UnbindMouseHandlers();
+    }
+    interactive_ = interactive;
+}
+
+void ThemedControl::BindMouseHandlers()
+{
+    Bind(wxEVT_LEFT_DOWN, &ThemedControl::OnLeftDown, this);
+    Bind(wxEVT_LEFT_UP, &ThemedControl::OnLeftUp, this);
+    Bind(wxEVT_MOTION, &ThemedControl::OnMotion, this);
+    Bind(wxEVT_ENTER_WINDOW, &ThemedControl::OnEnterWindow, this);
+    Bind(wxEVT_LEAVE_WINDOW, &ThemedControl::OnLeaveWindow, this);
+}
+
+void ThemedControl::UnbindMouseHandlers()
+{
+    Unbind(wxEVT_LEFT_DOWN, &ThemedControl::OnLeftDown, this);
+    Unbind(wxEVT_LEFT_UP, &ThemedControl::OnLeftUp, this);
+    Unbind(wxEVT_MOTION, &ThemedControl::OnMotion, this);
+    Unbind(wxEVT_ENTER_WINDOW, &ThemedControl::OnEnterWindow, this);
+    Unbind(wxEVT_LEAVE_WINDOW, &ThemedControl::OnLeaveWindow, this);
 }
 
 bool ThemedControl::Enable(bool enable)
