@@ -503,14 +503,14 @@ Decisión: **mantener wxWidgets** (no migrar a Qt/JUCE/ImGui) y modernizar con a
 
 #### VS-08.1 — Sistema visual y temas
 
-- **Prioridad:** alta. **Estado:** Pendiente.
+- **Prioridad:** alta. **Estado:** Implementado (tema oscuro DJ: paleta ámbar/azul-A/naranja-B, variantes derivadas, espaciado, DIP; validación visual del operador pendiente).
 - **Descripción:** definir paleta, tipografía, escala de espaciado, radios, sombras, estados interactivos, iconografía, tamaños mínimos, contraste y escalado DPI en un único módulo de tema (`apps/desktop/ui/theme.*`). Referencias de diseño: claridad de decks de VirtualDJ y organización de Ableton Live, sin copiar recursos ni identidad.
 - **Dependencias:** VS-07.5. **Criterios:** el tema es la única fuente de colores/métricas; los controles nuevos lo consumen; contraste y DPI evaluados. **Evidencia:** módulo de tema + capturas.
 - **Pruebas:** revisión visual en Windows y Linux; contraste verificado.
 
 #### VS-08.2 — Infraestructura de controles personalizados
 
-- **Prioridad:** alta. **Estado:** Pendiente.
+- **Prioridad:** alta. **Estado:** Implementado (`ThemedControl` con modelo/estado/render/entrada separados + `ThemedButton`, `ThemedSlider`, `Crossfader`, `LevelMeter`, `TransportButton`; `JogWheel` no confirmado — excluido; 10 pruebas de lógica pura).
 - **Descripción:** base reutilizable (clase base o patrón común) para: `ThemedButton`, `ThemedSlider`, `RotaryKnob`, `LevelMeter`, `Crossfader`, `DeckStatus`, `WaveformControl`, `TransportControl` (y `JogWheel` solo si su utilidad se confirma). Cada control separa: modelo/valor, estado interactivo, render, entrada, eventos y accesibilidad. Render con `wxGraphicsContext`; sin lógica de negocio en `OnPaint`.
 - **Dependencias:** VS-08.1. **No implementar todos en una sola iteración** (seguir el orden de VS-08.5).
 - **Criterios:** los controles se pueden instanciar y probar fuera de la app (para tests de interacción); cada control documenta su contrato (valor, rango, eventos).
@@ -519,19 +519,19 @@ Decisión: **mantener wxWidgets** (no migrar a Qt/JUCE/ImGui) y modernizar con a
 
 #### VS-08.3 — Interacción y accesibilidad
 
-- **Prioridad:** alta. **Estado:** Pendiente.
+- **Prioridad:** alta. **Estado:** Implementado en base y controles (ratón/captura, teclado, foco, estados, DIP, label accesible; `wxUSE_ACCESSIBILITY=1` verificado en el build MSVC). Verificación operativa Tab/arrows en GTK pendiente (CI no prueba interacción).
 - **Descripción:** mouse down/up/move, captura y liberación, teclado, foco, navegación, estados disabled/hover/pressed, límites, eventos de cambio, escalado DPI, accesibilidad (aceleradores, `wxAccessible` cuando aplique).
 - **Dependencias:** VS-08.2. **Criterios:** un control dibujado no está terminado si solo se ve bien: operable por teclado y con feedback. **Pruebas:** interacción por control (manual + automatizada donde sea viable). **Evidencia:** checklist por control.
 
 #### VS-08.4 — Renderizado y rendimiento
 
-- **Prioridad:** alta. **Estado:** Pendiente (requiere investigación/medición).
+- **Prioridad:** alta. **Estado:** Revisión estática implementada (doble buffer, render barato, repintado condicionado al cambio, paths agregados); medición en runtime pendiente del operador.
 - **Descripción:** evaluar `wxAutoBufferedPaintDC` vs `wxBufferedPaintDC`, coste de crear `wxGraphicsContext` por frame, repintados parciales (`RefreshRect`), caché de recursos (pinceles, paths), evitar cálculos costosos en `OnPaint`, DIP y renderizadores por plataforma (GDI+/Direct2D en Windows, GTK en Linux). Medir con cronómetro de repintado antes de optimizar.
 - **Dependencias:** VS-08.2. **Criterios:** repintado fluido con medidores a 50 ms y waveform en movimiento; sin bloquear el callback de audio (nada de UI toca el motor salvo atómicos). **Evidencia:** mediciones registradas.
 
 #### VS-08.5 — Migración visual incremental
 
-- **Prioridad:** alta. **Estado:** Pendiente.
+- **Prioridad:** alta. **Estado:** Implementado por etapas (mixer con sliders/crossfader/medidores temáticos; deck con transporte por glifos y waveform con acento por deck; EQ/BPM/cues del deck y biblioteca/playlists permanecen nativos deliberadamente — a evaluar tras validar la estética).
 - **Descripción:** migrar en este orden conservando funcionalidad y con pruebas de interacción por etapa: 1) tema y contenedores, 2) botones principales, 3) sliders de volumen/faders, 4) crossfader, 5) EQ, 6) medidores, 7) waveform, 8) controles de deck, 9) biblioteca, 10) paneles secundarios. Sin reescritura única.
 - **Dependencias:** VS-08.1, VS-08.2, VS-07.5. **Criterios:** cada etapa es un slice con paridad funcional y revisión visual. **Evidencia:** una ficha por etapa.
 
@@ -890,14 +890,14 @@ Verificar siempre la versión y licencia de la release concreta incorporada (reg
 
 ## 24. Estado y siguiente paso
 
-**Estado:** Fases 00–06 completas y verificadas (v0.8.0; CI verde en ambos jobs). **Fase 07 implementada y validada localmente** (build MSVC Release + 174/174): `main.cpp` modularizado (1520→123 líneas), UTF-8 corregido en toda la UI, superficie DJ rediseñada (A|Mixer|B) con estado individual por deck y waveform sincronizada por playhead; corrección adelantada del use-after-free del handler MIDI. Pendientes de la fase: validación visual/manual del operador (layout, CLIP, acentos, resize, cambio rápido de pista) y confirmación de CI en el push.
+**Estado:** Fases 00–07 completas y verificadas (CI verde en ambos jobs). **Fase 08 implementada y validada localmente** (build MSVC Release + 184/184): tema oscuro DJ, base de controles personalizados con eventos wx estándar, mixer y deck migrados por etapas, evaluación de wxWidgets y ADR-014. Pendientes de la fase: validación visual del operador (paleta, foco/hover/pressed, DPI, fluidez) y confirmación de CI en el push.
 
 **Siguiente trabajo recomendado, en orden estricto:**
 
-1. **Validación manual de la Fase 07** por el operador (checklist de paridad + visual; UTF-8 en Windows/Linux).
-2. **Fase 08** — Sistema visual y controles personalizados (VS-08.1 tema → VS-08.2 base de controles → migración incremental VS-08.5; VS-08.6 evaluación wxWidgets en paralelo).
+1. **Validación visual de la Fase 08** por el operador (paleta propuesta en la ficha; foco/hover/pressed; fluidez de medidores y waveform).
+2. **Fase 09** — Integración de iluminación y eventos en la UI (VS-09.1 panel definitivo, VS-09.2 panel de eventos, VS-09.3 bus de eventos audio→iluminación).
 3. **Ejecutar la sección de audio de `hardware_validation.md`** con la salida integrada (VS-06.6 parcial).
-4. Continuar por prioridad según §25 (P3 → P4).
+4. Continuar por prioridad según §25 (P4 → Fases 10–11).
 
 No implementar los rediseños de interfaz (Fases 07–08) sin la CI validada, ni declarar el producto listo para eventos reales sin VS-06.6.
 
@@ -1009,3 +1009,24 @@ integración: una comparación condicional ambigua (`deck_panel.cpp`, literal si
 **CI verde confirmada** (run `49152723031`: Windows/MSVC 13m27s ✓, Linux/GCC 24m5s ✓).
 **Pendiente:** validación visual/manual del operador (layout, acentos, CLIP, resize, cambio rápido
 de pista). Detalle en `docs/development/slices/VS-07.1-VS-07.5.md`.
+
+### 26.7. Ejecución de la Fase 08 (2026-12-13/14)
+
+- **VS-08.6:** evaluación de wxWidgets (APIs gráficas verificadas también en 3.2.x; CI como
+  evidencia; Wayland no verificado) + **ADR-014** + cruce en legal. Commit `d8d1c30`.
+- **VS-08.1/08.2/08.3 (base):** `theme` (paleta oscuro-DJ con variantes derivadas, DIP),
+  `themed_state` (lógica pura testeable), `ThemedControl` (modelo/estado/render/entrada separados,
+  eventos wx estándar), `ThemedButton` de referencia (foco, teclado, captura, WS_TABSTOP MSW),
+  10 pruebas de lógica pura. Commit `f75a888`.
+- **VS-08.5 (ola 2):** mixer (ThemedSlider H/V, Crossfader con marcas, LevelMeter mudo con
+  cuantización heredada del decaimiento; CLIP restylado) y deck (TransportButton con glifos que
+  reutilizan el cuerpo del botón, waveform con acento por deck y tramo reproducido, cabecera de
+  identidad). EQ/BPM/cues del deck y biblioteca/playlists permanecen nativos deliberadamente.
+- **VS-08.4:** revisión estática de pintado (doble buffer, repintado condicionado, paths
+  agregados, nada cacheado); medición runtime pendiente del operador.
+- **Ajustes de integración:** `ThemedControl::SetInteractive(bool)` (sustituye Unbind de handlers
+  privados), `final` retirado de ThemedSlider/ThemedButton, `Disable()` no es virtual en
+  wxWindow, y el enumerador correcto de wx 3.3.4 es `FromTab` (no `IsFromTab`).
+
+**Validación local:** build MSVC Release completo + **184/184 pruebas**. **Pendiente:** validación
+visual del operador y confirmación de CI. Detalle en `docs/development/slices/VS-08.1-VS-08.6.md`.
