@@ -890,11 +890,11 @@ Verificar siempre la versión y licencia de la release concreta incorporada (reg
 
 ## 24. Estado y siguiente paso
 
-**Estado:** Fases 00–07 completas y verificadas (CI verde en ambos jobs). **Fase 08 implementada y validada localmente** (build MSVC Release + 184/184): tema oscuro DJ, base de controles personalizados con eventos wx estándar, mixer y deck migrados por etapas, evaluación de wxWidgets y ADR-014. Pendientes de la fase: validación visual del operador (paleta, foco/hover/pressed, DPI, fluidez) y confirmación de CI en el push.
+**Estado:** Fases 00–07 completas y verificadas (CI verde en ambos jobs). **Fase 08 implementada y validada localmente y en CI** (build MSVC + 184/184; CI verde run `49250205004`). La revisión visual del operador detectó que la integración de tema/layout estaba incompleta (zonas blancas, huecos, mixer demasiado ancho); se está corrigiendo como cierre de VS-08.5 antes de abrir Fase 09.
 
 **Siguiente trabajo recomendado, en orden estricto:**
 
-1. **Validación visual de la Fase 08** por el operador (paleta propuesta en la ficha; foco/hover/pressed; fluidez de medidores y waveform).
+1. **Cierre visual de VS-08.5** — tema oscuro en toda la ventana, layout sin huecos y migración de EQ/botones restantes; validación con captura local.
 2. **Fase 09** — Integración de iluminación y eventos en la UI (VS-09.1 panel definitivo, VS-09.2 panel de eventos, VS-09.3 bus de eventos audio→iluminación).
 3. **Ejecutar la sección de audio de `hardware_validation.md`** con la salida integrada (VS-06.6 parcial).
 4. Continuar por prioridad según §25 (P4 → Fases 10–11).
@@ -1028,5 +1028,8 @@ de pista). Detalle en `docs/development/slices/VS-07.1-VS-07.5.md`.
   privados), `final` retirado de ThemedSlider/ThemedButton, `Disable()` no es virtual en
   wxWindow, y el enumerador correcto de wx 3.3.4 es `FromTab` (no `IsFromTab`).
 
-**Validación local:** build MSVC Release completo + **184/184 pruebas**. **Pendiente:** validación
-visual del operador y confirmación de CI. Detalle en `docs/development/slices/VS-08.1-VS-08.6.md`.
+**Validación local:** build MSVC Release completo + **184/184 pruebas**. **CI verde confirmada**
+(run `49250205004`: Windows/MSVC 16m36s ✓, Linux/GCC 24m44s ✓). **Pendiente:** validación visual
+del operador — detectó integración visual incompleta (tema solo en Deck/Mixer, huecos de layout);
+se corrige en el cierre de VS-08.5 antes de Fase 09. Detalle en
+`docs/development/slices/VS-08.1-VS-08.6.md`.
