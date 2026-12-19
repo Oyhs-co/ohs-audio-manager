@@ -22,14 +22,15 @@ class wxFileConfig;
 
 namespace ohs::ui {
 
+class ThemedSlider;
 class TransportButton;
 class WaveformPanel;
 
 // Superficie de un deck (VS-07.2): identidad (A/B), pista, estado, tiempos,
 // BPM, transporte, EQ, cues y waveform propios. Solo enlaza widgets con los
 // servicios (PlaybackService/LibraryManager); sin lógica de dominio aquí.
-// VS-08.5 etapas 1/7/8: contenedor con tema, acento por deck y transporte
-// temático (iconos); EQ y botones secundarios siguen nativos en esta ola.
+// VS-08.5 etapas 1/5/7/8: contenedor con tema, acento por deck, EQ y botones
+// secundarios temáticos, y transporte temático con iconos.
 class DeckPanel final : public wxPanel
 {
 public:
@@ -75,7 +76,7 @@ private:
     TransportButton* pause_button_ = nullptr;
     TransportButton* stop_button_ = nullptr;
     wxTextCtrl* bpm_ctrl_ = nullptr;
-    std::array<wxSlider*, ohs::dsp::ThreeBandEq::kBandCount> eq_sliders_{};
+    std::array<ThemedSlider*, ohs::dsp::ThreeBandEq::kBandCount> eq_sliders_{};
     wxListBox* cue_list_ = nullptr;
     std::optional<std::int64_t> cue_track_id_;
     WaveformPanel* waveform_ = nullptr;

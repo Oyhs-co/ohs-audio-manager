@@ -32,6 +32,7 @@ public:
 
 protected:
     void Render(wxGraphicsContext& gc, const wxSize& size) override;
+    [[nodiscard]] wxString DisplayLabel() const override { return wxString(); }
 
 private:
     Symbol symbol_;

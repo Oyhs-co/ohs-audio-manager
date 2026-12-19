@@ -45,7 +45,8 @@ MixerPanel::MixerPanel(wxWindow* parent, ohs::app::PlaybackService& service, wxF
     // de fondo si VS-08.4 pide superficies separadas.
     ApplyTheme(this);
     auto* root = new wxBoxSizer(wxVERTICAL);
-    root->Add(MakeLabel(this, "Mixer", kDefaultTheme.text_primary), 0, wxBOTTOM, 4);
+    auto* title_label = MakeLabel(this, "Mixer", kDefaultTheme.text_primary);
+    root->Add(title_label, 0, wxBOTTOM, 4);
 
     auto* volume_row = new wxBoxSizer(wxHORIZONTAL);
     volume_row->Add(MakeLabel(this, "Volumen:"), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
@@ -59,19 +60,20 @@ MixerPanel::MixerPanel(wxWindow* parent, ohs::app::PlaybackService& service, wxF
     volume_row->Add(volume_label_, 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, 4);
     root->Add(volume_row, 0, wxEXPAND | wxBOTTOM, 6);
 
-    // Bus cue lógico (VS-02.7): preescucha pre-fader por deck (sin selector global).
-    auto* cue_row = new wxBoxSizer(wxHORIZONTAL);
+    // Bus cue lógico (VS-02.7): en columna para que ambas preescuchas quepan
+    // completas en la anchura compacta del mixer.
+    auto* cue_column = new wxBoxSizer(wxVERTICAL);
     cue_a_ = new wxCheckBox(this, wxID_ANY, "Cue A (preescucha)");
     cue_a_->SetForegroundColour(Theme::Color(kDefaultTheme.text_primary));
     cue_a_->SetValue(service_.channel_cue(0));
     cue_a_->Bind(wxEVT_CHECKBOX, [this](auto&) { OnCueChanged(0, cue_a_); });
-    cue_row->Add(cue_a_, 0, wxRIGHT, 12);
+    cue_column->Add(cue_a_, 0, wxBOTTOM, 4);
     cue_b_ = new wxCheckBox(this, wxID_ANY, "Cue B (preescucha)");
     cue_b_->SetForegroundColour(Theme::Color(kDefaultTheme.text_primary));
     cue_b_->SetValue(service_.channel_cue(1));
     cue_b_->Bind(wxEVT_CHECKBOX, [this](auto&) { OnCueChanged(1, cue_b_); });
-    cue_row->Add(cue_b_, 0);
-    root->Add(cue_row, 0, wxBOTTOM, 6);
+    cue_column->Add(cue_b_, 0);
+    root->Add(cue_column, 0, wxBOTTOM, 6);
 
     // Faders y crossfader (VS-02.4/02.5): sección avanzada que el modo evento oculta.
     faders_section_ = new wxBoxSizer(wxVERTICAL);
@@ -110,10 +112,11 @@ MixerPanel::MixerPanel(wxWindow* parent, ohs::app::PlaybackService& service, wxF
                                               const wxString& letter) {
         slot = new LevelMeter(this);
         slot->SetAccessibleLabel(accessible);
+        slot->SetMinSize(Theme::Dips(*this, wxSize(20, 140)));
         auto* column = new wxBoxSizer(wxVERTICAL);
-        column->Add(slot, 1, wxEXPAND);
+        column->Add(slot, 1, wxALIGN_CENTRE_HORIZONTAL);
         column->Add(MakeLabel(this, letter), 0, wxALIGN_CENTRE_HORIZONTAL | wxTOP, 2);
-        meters_row->Add(column, 0, wxEXPAND | wxRIGHT, 8);
+        meters_row->Add(column, 1, wxEXPAND | wxRIGHT, 4);
     };
     add_meter(level_left_, wxString::FromUTF8("Nivel izquierdo (master)"), "L");
     add_meter(level_right_, wxString::FromUTF8("Nivel derecho (master)"), "R");
@@ -137,6 +140,19 @@ MixerPanel::MixerPanel(wxWindow* parent, ohs::app::PlaybackService& service, wxF
     root->Add(limiter_, 0, wxBOTTOM, 2);
 
     SetSizer(root);
+    SetMinSize(Theme::Dips(*this, wxSize(280, 0)));
+    ApplyThemeTree(this, kDefaultTheme.surface_bg, kDefaultTheme.text_primary);
+
+    // Tras unificar los controles nativos se restauran los tres roles de texto:
+    // etiquetas secundarias, título/valor primarios y aviso de clipping.
+    for (auto* child : GetChildren()) {
+        if (auto* label = dynamic_cast<wxStaticText*>(child); label != nullptr) {
+            label->SetForegroundColour(Theme::Color(kDefaultTheme.text_secondary));
+        }
+    }
+    title_label->SetForegroundColour(Theme::Color(kDefaultTheme.text_primary));
+    volume_label_->SetForegroundColour(Theme::Color(kDefaultTheme.text_primary));
+    clip_label_->SetForegroundColour(Theme::Color(kDefaultTheme.clip));
 }
 
 void MixerPanel::RefreshMeters()

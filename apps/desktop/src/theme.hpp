@@ -191,4 +191,10 @@ void ApplyTheme(wxWindow* window);
 // secundario...). Para paneles nativos con otro rol.
 void ApplyTheme(wxWindow* window, std::uint32_t bg, std::uint32_t fg);
 
+// Aplica el rol a una ventana y todos sus descendientes nativos (listas,
+// textos, checkboxes...). Los ThemedControl se saltan: se dibujan ellos mismos.
+// Llamar tras construir el árbol de controles; los acentos específicos se
+// reaplican después si algún label los necesita.
+void ApplyThemeTree(wxWindow* window, std::uint32_t bg, std::uint32_t fg);
+
 } // namespace ohs::ui

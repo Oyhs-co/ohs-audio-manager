@@ -12,6 +12,7 @@
 #include <vector>
 
 class wxFileConfig;
+class wxNotebook;
 
 namespace ohs::ui {
 
@@ -33,7 +34,7 @@ public:
               ohs::app::LightingService& lighting);
 
 private:
-    void BuildDeviceSection(wxWindow* parent, wxBoxSizer* bottom_row);
+    [[nodiscard]] wxPanel* BuildDeviceSection(wxWindow* parent);
     void PollPlaybackStatus();
     void RefreshDevices();
     void UseSelectedDevice();
@@ -64,7 +65,9 @@ private:
 
     wxCheckBox* event_mode_checkbox_ = nullptr;
     wxBoxSizer* root_sizer_ = nullptr;
-    wxBoxSizer* device_section_ = nullptr; // dispositivos + mapping MIDI; oculto en modo evento
+    wxNotebook* bottom_notebook_ = nullptr;
+    wxBoxSizer* device_section_ = nullptr;
+    bool secondary_pages_hidden_ = false;
     wxListBox* device_list_ = nullptr;
     std::vector<ohs::audio::AudioDeviceInfo> devices_;
     wxStaticText* status_label_ = nullptr;

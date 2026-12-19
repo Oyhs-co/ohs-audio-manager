@@ -20,9 +20,14 @@ void ThemedButton::SetLabel(const wxString& label)
 
 void ThemedButton::OnActivated() { EmitCommandEvent(wxEVT_BUTTON); }
 
+wxString ThemedButton::DisplayLabel() const
+{
+    return wxControl::GetLabelText(GetLabel());
+}
+
 void ThemedButton::UpdateMinSize()
 {
-    const wxString text = wxControl::GetLabelText(GetLabel());
+    const wxString text = DisplayLabel();
     int text_w = 0;
     int text_h = 0;
     if (!text.empty()) {
@@ -75,7 +80,7 @@ void ThemedButton::Render(wxGraphicsContext& gc, const wxSize& size)
     }
 
     // Texto centrado; los mnemónicos (&) se pintan sin el ampersand.
-    const wxString text = wxControl::GetLabelText(GetLabel());
+    const wxString text = DisplayLabel();
     if (!text.empty()) {
         const std::uint32_t text_color = st == ControlState::kDisabled
                                              ? theme_.DisabledText(theme_.text_primary)

@@ -1,5 +1,8 @@
 #include "playlist_panel.hpp"
 
+#include "theme.hpp"
+#include "themed_button.hpp"
+
 #include <ohs/version.hpp>
 
 namespace ohs::ui {
@@ -21,28 +24,34 @@ PlaylistPanel::PlaylistPanel(wxWindow* parent, ohs::library::LibraryManager& lib
     lists_row->Add(content_list_, 1, wxEXPAND);
     root->Add(lists_row, 1, wxEXPAND | wxBOTTOM, 4);
 
-    auto* buttons = new wxBoxSizer(wxHORIZONTAL);
-    auto* new_playlist_button = new wxButton(this, wxID_ANY, "Nueva &lista...");
-    auto* delete_playlist_button = new wxButton(this, wxID_ANY, "&Eliminar lista");
-    auto* add_track_button = new wxButton(this, wxID_ANY, wxString::FromUTF8("&Añadir pista"));
-    auto* remove_track_button = new wxButton(this, wxID_ANY, "&Quitar pista");
-    auto* up_button = new wxButton(this, wxID_ANY, "Su&bir");
-    auto* down_button = new wxButton(this, wxID_ANY, "&Bajar");
+    auto* new_playlist_button = new ThemedButton(this, "Nueva &lista...");
+    auto* delete_playlist_button = new ThemedButton(this, "&Eliminar lista");
+    auto* add_track_button = new ThemedButton(this, wxString::FromUTF8("&Añadir pista"));
+    auto* remove_track_button = new ThemedButton(this, "&Quitar pista");
+    auto* up_button = new ThemedButton(this, "Su&bir");
+    auto* down_button = new ThemedButton(this, "&Bajar");
     new_playlist_button->Bind(wxEVT_BUTTON, [this](auto&) { OnNewPlaylist(); });
     delete_playlist_button->Bind(wxEVT_BUTTON, [this](auto&) { OnDeletePlaylist(); });
     add_track_button->Bind(wxEVT_BUTTON, [this](auto&) { OnAddTrackToPlaylist(); });
     remove_track_button->Bind(wxEVT_BUTTON, [this](auto&) { OnRemoveTrackFromPlaylist(); });
     up_button->Bind(wxEVT_BUTTON, [this](auto&) { OnMovePlaylistTrack(-1); });
     down_button->Bind(wxEVT_BUTTON, [this](auto&) { OnMovePlaylistTrack(1); });
-    buttons->Add(new_playlist_button, 0, wxRIGHT, 8);
-    buttons->Add(delete_playlist_button, 0, wxRIGHT, 8);
-    buttons->Add(add_track_button, 0, wxRIGHT, 8);
-    buttons->Add(remove_track_button, 0, wxRIGHT, 8);
-    buttons->Add(up_button, 0, wxRIGHT, 8);
-    buttons->Add(down_button, 0);
-    root->Add(buttons, 0);
+
+    // Acciones de lista y de pistas en filas independientes para evitar cortes.
+    auto* playlist_buttons = new wxBoxSizer(wxHORIZONTAL);
+    playlist_buttons->Add(new_playlist_button, 0, wxRIGHT, 8);
+    playlist_buttons->Add(delete_playlist_button, 0);
+    root->Add(playlist_buttons, 0, wxBOTTOM, 4);
+
+    auto* track_buttons = new wxBoxSizer(wxHORIZONTAL);
+    track_buttons->Add(add_track_button, 0, wxRIGHT, 8);
+    track_buttons->Add(remove_track_button, 0, wxRIGHT, 8);
+    track_buttons->Add(up_button, 0, wxRIGHT, 8);
+    track_buttons->Add(down_button, 0);
+    root->Add(track_buttons, 0);
 
     SetSizer(root);
+    ApplyThemeTree(this, kDefaultTheme.surface_bg, kDefaultTheme.text_primary);
     RefreshPlaylists();
 }
 

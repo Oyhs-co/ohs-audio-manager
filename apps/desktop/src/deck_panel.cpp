@@ -1,6 +1,8 @@
 #include "deck_panel.hpp"
 
 #include "theme.hpp"
+#include "themed_button.hpp"
+#include "themed_slider.hpp"
 #include "transport_button.hpp"
 #include "waveform_panel.hpp"
 
@@ -14,10 +16,10 @@ namespace ohs::ui {
 
 namespace {
 
-// Ganancia [0,1] a porcentaje entero para sliders.
-int PercentFromGain(float gain)
+// Ganancia [0,1] a porcentaje entero para las claves persistentes de EQ.
+int PercentFromGain(const double gain)
 {
-    return static_cast<int>(gain * 100.0F + 0.5F);
+    return static_cast<int>(gain * 100.0 + 0.5);
 }
 
 wxString FormatTime(double seconds)
@@ -154,40 +156,43 @@ void DeckPanel::BuildUi()
     transport->Add(stop_button_, 0);
     content_->Add(transport, 0, wxBOTTOM, 6);
 
-    // Waveform de ESTE deck (VS-07.2): proporción > 0 para que sea visible;
-    // el acento de las barras sigue el rol del deck (VS-08.5 etapa 7).
+    // La altura útil nace del contenido: la waveform puede crecer, pero siempre
+    // conserva una superficie visible sin regalarle dos tercios del deck.
     waveform_ = new WaveformPanel(this, role);
-    content_->Add(waveform_, 2, wxEXPAND | wxBOTTOM, 6);
+    waveform_->SetMinSize(Theme::Dips(*this, wxSize(64, 88)));
+    content_->Add(waveform_, 1, wxEXPAND | wxBOTTOM, 6);
 
     bpm_row_ = new wxBoxSizer(wxHORIZONTAL);
     bpm_row_->Add(make_label("BPM:", theme.text_secondary), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
     bpm_ctrl_ = new wxTextCtrl(this, wxID_ANY, wxString());
     bpm_row_->Add(bpm_ctrl_, 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 6);
-    auto* set_bpm_button = new wxButton(this, wxID_ANY, "&Fijar BPM");
+    auto* set_bpm_button = new ThemedButton(this, "&Fijar BPM");
     set_bpm_button->Bind(wxEVT_BUTTON, [this](auto&) { OnSetBpm(); });
     bpm_row_->Add(set_bpm_button, 0, wxALIGN_CENTRE_VERTICAL);
     content_->Add(bpm_row_, 0, wxBOTTOM, 6);
 
-    // EQ de tres bandas de este deck (VS-02.6): los wxSlider nativos siguen en
-    // esta ola; su migración a ThemedSlider la hará el orquestador (etapa 5).
+    // EQ de tres bandas de este deck (VS-02.6/08.5): valores normalizados
+    // [0,1], acento del deck y eventos wxEVT_SLIDER como los controles nativos.
     eq_row_ = new wxBoxSizer(wxHORIZONTAL);
     const wxString eq_labels[] = {"Graves:", "Medios:", "Agudos:"};
     for (int band = 0; band < ohs::dsp::ThreeBandEq::kBandCount; ++band) {
         eq_row_->Add(make_label(eq_labels[band], theme.text_secondary), 0,
                      wxALIGN_CENTRE_VERTICAL | wxRIGHT, 4);
-        eq_sliders_[static_cast<size_t>(band)] = new wxSlider(
-            this, wxID_ANY, PercentFromGain(service_.eq_gain(deck_index_, band)), 0, 100);
-        eq_sliders_[static_cast<size_t>(band)]->Bind(
-            wxEVT_SLIDER, [this, band](auto&) { OnEqChanged(band); });
-        eq_row_->Add(eq_sliders_[static_cast<size_t>(band)], 1, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 8);
+        auto*& slider = eq_sliders_[static_cast<size_t>(band)];
+        slider = new ThemedSlider(this, ThemedSlider::Orientation::kHorizontal, wxID_ANY,
+                                  wxDefaultPosition, wxDefaultSize, theme, role);
+        slider->SetAccessibleLabel(wxString::Format("EQ %s deck %c", eq_labels[band], Letter()));
+        slider->SetValue(service_.eq_gain(deck_index_, band));
+        slider->Bind(wxEVT_SLIDER, [this, band](auto&) { OnEqChanged(band); });
+        eq_row_->Add(slider, 1, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 8);
     }
     content_->Add(eq_row_, 0, wxEXPAND | wxBOTTOM, 6);
 
     // Cues y loops de la pista cargada en este deck (VS-03.4).
     cues_section_ = new wxBoxSizer(wxVERTICAL);
     auto* cue_buttons = new wxBoxSizer(wxHORIZONTAL);
-    auto* mark_cue_button = new wxButton(this, wxID_ANY, wxString::FromUTF8("Marcar cue aqu&í"));
-    auto* mark_loop_button = new wxButton(this, wxID_ANY, "Marcar &loop de 8s");
+    auto* mark_cue_button = new ThemedButton(this, wxString::FromUTF8("Marcar cue aqu&í"));
+    auto* mark_loop_button = new ThemedButton(this, "Marcar &loop de 8s");
     mark_cue_button->Bind(wxEVT_BUTTON, [this](auto&) { OnMarkCue(); });
     mark_loop_button->Bind(wxEVT_BUTTON, [this](auto&) { OnMarkLoop(); });
     cue_buttons->Add(mark_cue_button, 0, wxRIGHT, 8);
@@ -195,10 +200,24 @@ void DeckPanel::BuildUi()
     cues_section_->Add(cue_buttons, 0, wxBOTTOM, 4);
     cues_section_->Add(make_label("Cues y loops:", theme.text_secondary), 0, wxBOTTOM, 2);
     cue_list_ = new wxListBox(this, wxID_ANY);
-    cues_section_->Add(cue_list_, 1, wxEXPAND);
-    content_->Add(cues_section_, 1, wxEXPAND | wxBOTTOM, 2);
+    cue_list_->SetMinSize(Theme::Dips(*this, wxSize(-1, 56)));
+    cues_section_->Add(cue_list_, 0, wxEXPAND);
+    content_->Add(cues_section_, 0, wxEXPAND | wxBOTTOM, 2);
 
     SetSizer(content_);
+    ApplyThemeTree(this, theme.surface_bg, theme.text_primary);
+
+    // El helper unifica los textos nativos; se restauran después los roles del
+    // deck para no perder el acento ni la jerarquía primaria/secundaria.
+    for (auto* child : GetChildren()) {
+        if (auto* label = dynamic_cast<wxStaticText*>(child); label != nullptr) {
+            label->SetForegroundColour(Theme::Color(theme.text_secondary));
+        }
+    }
+    deck_title->SetForegroundColour(Theme::Color(theme.Accent(role)));
+    deck_title->SetFont(Theme::Font(theme.text_size_large, *this, wxFONTWEIGHT_BOLD));
+    track_label_->SetForegroundColour(Theme::Color(theme.text_primary));
+    accent_line->SetBackgroundColour(Theme::Color(theme.Accent(role)));
 }
 
 void DeckPanel::RefreshStatus()
@@ -321,11 +340,11 @@ void DeckPanel::OnStop()
 
 void DeckPanel::OnEqChanged(const int band)
 {
-    const int percent = eq_sliders_[static_cast<size_t>(band)]->GetValue();
-    service_.set_eq_gain(deck_index_, band, static_cast<float>(percent) / 100.0F);
+    const double gain = eq_sliders_[static_cast<size_t>(band)]->GetValue();
+    service_.set_eq_gain(deck_index_, band, static_cast<float>(gain));
     const wxString key =
         wxString::Format("audio/eq_%s%d", deck_index_ == 1 ? "b" : "a", band);
-    config_.Write(key, percent);
+    config_.Write(key, PercentFromGain(gain));
     config_.Flush();
 }
 

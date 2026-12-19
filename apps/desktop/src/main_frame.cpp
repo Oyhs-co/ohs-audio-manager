@@ -7,10 +7,15 @@
 #include "mixer_panel.hpp"
 #include "playlist_panel.hpp"
 
+#include <wx/notebook.h>
+#include "theme.hpp"
+#include "themed_button.hpp"
+
 #include <wx/fileconf.h>
 
 #include <ohs/version.hpp>
 
+#include <algorithm>
 #include <utility>
 
 namespace ohs::ui {
@@ -30,9 +35,14 @@ MainFrame::MainFrame(ohs::audio::AudioEngine& engine, ohs::app::PlaybackService&
 {
     // Superficie DJ (VS-07.2): decks A y B visibles a la vez, mixer al centro.
     SetMinSize(wxSize(1280, 720));
-    SetSize(wxSize(1440, 860));
+    // Respeta pantallas pequeñas: 1440×860 forzaba la ventana fuera del área
+    // visible en 1366×768. Se usa el máximo razonable disponible y se centra.
+    SetSize(wxSize(std::min(1440, wxSystemSettings::GetMetric(wxSYS_SCREEN_X) - 40),
+                   std::min(860, wxSystemSettings::GetMetric(wxSYS_SCREEN_Y) - 80)));
+    Centre();
 
     auto* panel = new wxPanel(this);
+    ApplyTheme(panel);
     root_sizer_ = new wxBoxSizer(wxVERTICAL);
 
     // Modo evento (VS-05.4): oculta los controles avanzados para operación simple.
@@ -46,30 +56,39 @@ MainFrame::MainFrame(ohs::audio::AudioEngine& engine, ohs::app::PlaybackService&
     mixer_ = new MixerPanel(panel, service_, config_);
     deck_b_ = new DeckPanel(panel, service_, library_, config_, 1);
     decks_row->Add(deck_a_, 1, wxEXPAND | wxRIGHT, 8);
-    decks_row->Add(mixer_, 1, wxEXPAND | wxRIGHT, 8);
+    decks_row->Add(mixer_, 0, wxEXPAND | wxRIGHT, 8);
     decks_row->Add(deck_b_, 1, wxEXPAND);
-    root_sizer_->Add(decks_row, 2, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+    root_sizer_->Add(decks_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
-    auto* bottom_row = new wxBoxSizer(wxHORIZONTAL);
+    // La zona secundaria usa pestañas: apilar biblioteca + playlists +
+    // dispositivos + iluminación en una sola página desbordaba 1280×720 y
+    // dejaba controles invisibles o solapados. Cada página conserva su panel.
+    bottom_notebook_ = new wxNotebook(panel, wxID_ANY);
     library_panel_ = new LibraryPanel(
-        panel, library_,
+        bottom_notebook_, library_,
         [this](const int deck_index, std::filesystem::path path, wxString name) {
             (deck_index == 1 ? deck_b_ : deck_a_)->LoadTrack(std::move(path), std::move(name));
         },
         [this](const wxString& message) { SetTransientStatus(message); });
-    playlist_panel_ = new PlaylistPanel(panel, library_,
+    playlist_panel_ = new PlaylistPanel(bottom_notebook_, library_,
                                         [this] { return library_panel_->SelectedTrackId(); });
-    bottom_row->Add(library_panel_, 2, wxEXPAND | wxRIGHT, 8);
-    bottom_row->Add(playlist_panel_, 2, wxEXPAND | wxRIGHT, 8);
-    BuildDeviceSection(panel, bottom_row);
-    root_sizer_->Add(bottom_row, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
-
-    // VS-06.5: panel provisional de iluminación; visible también en modo evento.
-    lighting_panel_ = new LightingPanel(panel, lighting_, config_);
-    root_sizer_->Add(lighting_panel_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+    lighting_panel_ = new LightingPanel(bottom_notebook_, lighting_, config_);
+    bottom_notebook_->AddPage(library_panel_, wxString::FromUTF8("Biblioteca"), true);
+    bottom_notebook_->AddPage(playlist_panel_, wxString::FromUTF8("Playlists"));
+    bottom_notebook_->AddPage(BuildDeviceSection(bottom_notebook_), wxString::FromUTF8("Dispositivos"));
+    bottom_notebook_->AddPage(lighting_panel_, wxString::FromUTF8("Iluminación"));
+    bottom_notebook_->SetMinSize(Theme::Dips(*bottom_notebook_, wxSize(-1, 220)));
+    root_sizer_->Add(bottom_notebook_, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
     status_label_ = new wxStaticText(panel, wxID_ANY, wxString());
     root_sizer_->Add(status_label_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+
+    // Solo el panel raíz usa window_bg: propagarlo al árbol borraría los roles
+    // visuales específicos de decks y mixer.
+    ApplyThemeTree(event_mode_checkbox_, kDefaultTheme.window_bg, kDefaultTheme.text_primary);
+    ApplyThemeTree(status_label_, kDefaultTheme.window_bg, kDefaultTheme.text_secondary);
+    ApplyThemeTree(bottom_notebook_, kDefaultTheme.surface_bg, kDefaultTheme.text_primary);
+
     panel->SetSizer(root_sizer_);
     root_sizer_->Layout();
 
@@ -91,17 +110,18 @@ MainFrame::MainFrame(ohs::audio::AudioEngine& engine, ohs::app::PlaybackService&
     status_timer_.Start(50);
 }
 
-void MainFrame::BuildDeviceSection(wxWindow* parent, wxBoxSizer* bottom_row)
+wxPanel* MainFrame::BuildDeviceSection(wxWindow* parent)
 {
+    auto* device_panel = new wxPanel(parent, wxID_ANY);
     device_section_ = new wxBoxSizer(wxVERTICAL);
-    device_section_->Add(new wxStaticText(parent, wxID_ANY, wxString::FromUTF8("Dispositivos de audio:")),
+    device_section_->Add(new wxStaticText(device_panel, wxID_ANY, wxString::FromUTF8("Dispositivos de audio:")),
                          0, wxBOTTOM, 2);
-    device_list_ = new wxListBox(parent, wxID_ANY);
+    device_list_ = new wxListBox(device_panel, wxID_ANY);
     device_section_->Add(device_list_, 1, wxEXPAND | wxBOTTOM, 4);
 
     auto* device_buttons = new wxBoxSizer(wxHORIZONTAL);
-    auto* refresh_button = new wxButton(parent, wxID_ANY, "&Actualizar");
-    auto* use_button = new wxButton(parent, wxID_ANY, "&Usar dispositivo");
+    auto* refresh_button = new ThemedButton(device_panel, "&Actualizar");
+    auto* use_button = new ThemedButton(device_panel, "&Usar dispositivo");
     refresh_button->Bind(wxEVT_BUTTON, [this](auto&) { RefreshDevices(); });
     use_button->Bind(wxEVT_BUTTON, [this](auto&) { UseSelectedDevice(); });
     device_buttons->Add(use_button, 0, wxRIGHT, 8);
@@ -110,15 +130,16 @@ void MainFrame::BuildDeviceSection(wxWindow* parent, wxBoxSizer* bottom_row)
 
     // Mapping MIDI (VS-03.9): export/import del mapping activo.
     auto* mapping_buttons = new wxBoxSizer(wxHORIZONTAL);
-    auto* export_button = new wxButton(parent, wxID_ANY, "E&xportar mapping...");
-    auto* import_button = new wxButton(parent, wxID_ANY, "I&mportar mapping...");
+    auto* export_button = new ThemedButton(device_panel, "E&xportar mapping...");
+    auto* import_button = new ThemedButton(device_panel, "I&mportar mapping...");
     export_button->Bind(wxEVT_BUTTON, [this](auto&) { OnExportMapping(); });
     import_button->Bind(wxEVT_BUTTON, [this](auto&) { OnImportMapping(); });
     mapping_buttons->Add(export_button, 0, wxRIGHT, 8);
     mapping_buttons->Add(import_button, 0);
     device_section_->Add(mapping_buttons, 0);
 
-    bottom_row->Add(device_section_, 1, wxEXPAND);
+    device_panel->SetSizer(device_section_);
+    return device_panel;
 }
 
 void MainFrame::RefreshDevices()
@@ -238,9 +259,17 @@ void MainFrame::PollPlaybackStatus()
 // nuevo layout); biblioteca, estado e iluminación siguen visibles.
 void MainFrame::ApplyEventMode(const bool simplified)
 {
-    root_sizer_->Show(device_section_, !simplified);
-    root_sizer_->Show(playlist_panel_, !simplified);
-    playlist_panel_->Show(!simplified); // doble seguro: el sizer y la ventana
+    // RemovePage no destruye los paneles: se reinsertan al salir del modo.
+    // Biblioteca e iluminación permanecen siempre disponibles.
+    if (simplified && !secondary_pages_hidden_) {
+        bottom_notebook_->RemovePage(2); // Dispositivos
+        bottom_notebook_->RemovePage(1); // Playlists
+        secondary_pages_hidden_ = true;
+    } else if (!simplified && secondary_pages_hidden_) {
+        bottom_notebook_->InsertPage(1, playlist_panel_, wxString::FromUTF8("Playlists"));
+        bottom_notebook_->InsertPage(2, device_list_->GetParent(), wxString::FromUTF8("Dispositivos"));
+        secondary_pages_hidden_ = false;
+    }
     mixer_->SetEventMode(simplified);
     deck_a_->SetEventMode(simplified);
     deck_b_->SetEventMode(simplified);

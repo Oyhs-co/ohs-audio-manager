@@ -1,5 +1,8 @@
 #include "lighting_panel.hpp"
 
+#include "theme.hpp"
+#include "themed_button.hpp"
+
 #include <wx/fileconf.h>
 
 #include <ohs/version.hpp>
@@ -22,9 +25,10 @@ LightingPanel::LightingPanel(wxWindow* parent, ohs::app::LightingService& servic
     auto* fixtures_column = new wxBoxSizer(wxVERTICAL);
     fixtures_column->Add(new wxStaticText(this, wxID_ANY, "Fixtures:"), 0, wxBOTTOM, 2);
     fixture_list_ = new wxListBox(this, wxID_ANY);
+    fixture_list_->SetMinSize(wxSize(-1, FromDIP(90)));
     fixtures_column->Add(fixture_list_, 1, wxEXPAND | wxBOTTOM, 4);
-    auto* new_fixture_button = new wxButton(this, wxID_ANY, "Nuevo fixture...");
-    auto* delete_fixture_button = new wxButton(this, wxID_ANY, "Eliminar fixture");
+    auto* new_fixture_button = new ThemedButton(this, "Nuevo fixture...");
+    auto* delete_fixture_button = new ThemedButton(this, "Eliminar fixture");
     new_fixture_button->Bind(wxEVT_BUTTON, [this](auto&) { OnCreateFixture(); });
     delete_fixture_button->Bind(wxEVT_BUTTON, [this](auto&) { OnDeleteFixture(); });
     auto* fixture_buttons = new wxBoxSizer(wxHORIZONTAL);
@@ -36,10 +40,11 @@ LightingPanel::LightingPanel(wxWindow* parent, ohs::app::LightingService& servic
     auto* scenes_column = new wxBoxSizer(wxVERTICAL);
     scenes_column->Add(new wxStaticText(this, wxID_ANY, "Escenas:"), 0, wxBOTTOM, 2);
     scene_list_ = new wxListBox(this, wxID_ANY);
+    scene_list_->SetMinSize(wxSize(-1, FromDIP(90)));
     scenes_column->Add(scene_list_, 1, wxEXPAND | wxBOTTOM, 4);
-    auto* new_scene_button = new wxButton(this, wxID_ANY, "Nueva escena...");
-    auto* delete_scene_button = new wxButton(this, wxID_ANY, "Eliminar escena");
-    auto* assign_button = new wxButton(this, wxID_ANY, "Asignar canales");
+    auto* new_scene_button = new ThemedButton(this, "Nueva escena...");
+    auto* delete_scene_button = new ThemedButton(this, "Eliminar escena");
+    auto* assign_button = new ThemedButton(this, "Asignar canales");
     new_scene_button->Bind(wxEVT_BUTTON, [this](auto&) { OnCreateScene(); });
     delete_scene_button->Bind(wxEVT_BUTTON, [this](auto&) { OnDeleteScene(); });
     assign_button->Bind(wxEVT_BUTTON, [this](auto&) { OnAssignChannels(); });
@@ -58,8 +63,8 @@ LightingPanel::LightingPanel(wxWindow* parent, ohs::app::LightingService& servic
     step_duration_ = new wxSpinCtrl(this, wxID_ANY, wxString(), wxDefaultPosition, wxDefaultSize,
                                     wxSP_ARROW_KEYS, 100, 60000, 1000);
     sequence_row->Add(step_duration_, 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 12);
-    auto* start_sequence_button = new wxButton(this, wxID_ANY, "Iniciar secuencia");
-    auto* stop_sequence_button = new wxButton(this, wxID_ANY, "Detener secuencia");
+    auto* start_sequence_button = new ThemedButton(this, "Iniciar secuencia");
+    auto* stop_sequence_button = new ThemedButton(this, "Detener secuencia");
     start_sequence_button->Bind(wxEVT_BUTTON, [this](auto&) { OnStartSequence(); });
     stop_sequence_button->Bind(wxEVT_BUTTON, [this](auto&) { OnStopSequence(); });
     sequence_row->Add(start_sequence_button, 0, wxRIGHT, 8);
@@ -78,7 +83,7 @@ LightingPanel::LightingPanel(wxWindow* parent, ohs::app::LightingService& servic
                                 wxSP_ARROW_KEYS, 1, 65535,
                                 static_cast<int>(service_.destination_port()));
     sacn_row->Add(port_ctrl_, 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, 12);
-    auto* test_button = new wxButton(this, wxID_ANY, wxString::FromUTF8("Probar envío"));
+    auto* test_button = new ThemedButton(this, wxString::FromUTF8("Probar envío"));
     test_button->Bind(wxEVT_BUTTON, [this](auto&) { OnTestSend(); });
     sacn_row->Add(test_button, 0, wxALIGN_CENTRE_VERTICAL);
     root->Add(sacn_row, 0, wxEXPAND | wxBOTTOM, 8);
@@ -86,6 +91,10 @@ LightingPanel::LightingPanel(wxWindow* parent, ohs::app::LightingService& servic
     status_ = new wxStaticText(this, wxID_ANY, wxString());
     root->Add(status_, 0, wxEXPAND);
     SetSizer(root);
+    // shortcut: listas y spinners conservan detalles nativos de selección/flechas
+    // en MSW; crear controles temáticos solo si una revisión visual lo requiere.
+    ApplyThemeTree(this, kDefaultTheme.surface_bg, kDefaultTheme.text_primary);
+    ApplyTheme(status_, kDefaultTheme.surface_bg, kDefaultTheme.text_secondary);
 
     RefreshFixtures();
     RefreshScenes();
@@ -175,6 +184,9 @@ void LightingPanel::OnCreateFixture()
     sizer->Add(dialog.CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxALIGN_RIGHT | wxALL, 8);
     dialog.SetSizer(sizer);
     sizer->Fit(&dialog);
+    // shortcut: Aceptar/Cancelar conservan el render nativo de MSW; migrarlos a
+    // ThemedButton si el tema del sistema no respeta fondo y texto aplicados.
+    ApplyThemeTree(&dialog, kDefaultTheme.surface_bg, kDefaultTheme.text_primary);
     if (dialog.ShowModal() != wxID_OK || name->GetValue().empty()) {
         return;
     }
@@ -320,6 +332,7 @@ void LightingPanel::ApplyDestination()
 
 void LightingPanel::SetStatus(const wxString& text)
 {
+    ApplyTheme(status_, kDefaultTheme.surface_bg, kDefaultTheme.text_secondary);
     status_->SetLabel(text);
 }
 

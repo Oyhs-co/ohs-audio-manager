@@ -1,5 +1,8 @@
 #include "library_panel.hpp"
 
+#include "theme.hpp"
+#include "themed_button.hpp"
+
 #include <ohs/version.hpp>
 
 namespace ohs::ui {
@@ -41,28 +44,29 @@ LibraryPanel::LibraryPanel(wxWindow* parent, ohs::library::LibraryManager& libra
     root->Add(track_list_, 1, wxEXPAND | wxBOTTOM, 4);
 
     auto* file_buttons = new wxBoxSizer(wxHORIZONTAL);
-    auto* load_a_button = new wxButton(this, wxID_ANY, "Cargar archivo en A...");
-    auto* load_b_button = new wxButton(this, wxID_ANY, "Cargar archivo en B...");
-    auto* import_button = new wxButton(this, wxID_ANY, "Importar &carpeta...");
+    auto* load_a_button = new ThemedButton(this, "Cargar archivo en A...");
+    auto* load_b_button = new ThemedButton(this, "Cargar archivo en B...");
+    auto* import_button = new ThemedButton(this, "Importar &carpeta...");
     load_a_button->Bind(wxEVT_BUTTON, [this](auto&) { LoadFileInto(0); });
     load_b_button->Bind(wxEVT_BUTTON, [this](auto&) { LoadFileInto(1); });
     import_button->Bind(wxEVT_BUTTON, [this](auto&) { ImportFolder(); });
     file_buttons->Add(load_a_button, 0, wxRIGHT, 8);
-    file_buttons->Add(load_b_button, 0, wxRIGHT, 8);
-    file_buttons->Add(import_button, 0);
+    file_buttons->Add(load_b_button, 0);
     root->Add(file_buttons, 0, wxBOTTOM, 4);
 
-    // VS-07.2: cargar la pista seleccionada directamente en un deck.
+    // Dos filas equilibradas: importación y selección caben también a 1280 px.
     auto* deck_buttons = new wxBoxSizer(wxHORIZONTAL);
-    auto* into_a_button = new wxButton(this, wxID_ANY, wxString::FromUTF8("Selección → A"));
-    auto* into_b_button = new wxButton(this, wxID_ANY, wxString::FromUTF8("Selección → B"));
+    auto* into_a_button = new ThemedButton(this, wxString::FromUTF8("Selección → A"));
+    auto* into_b_button = new ThemedButton(this, wxString::FromUTF8("Selección → B"));
     into_a_button->Bind(wxEVT_BUTTON, [this](auto&) { LoadSelectedInto(0); });
     into_b_button->Bind(wxEVT_BUTTON, [this](auto&) { LoadSelectedInto(1); });
+    deck_buttons->Add(import_button, 0, wxRIGHT, 8);
     deck_buttons->Add(into_a_button, 0, wxRIGHT, 8);
     deck_buttons->Add(into_b_button, 0);
     root->Add(deck_buttons, 0);
 
     SetSizer(root);
+    ApplyThemeTree(this, kDefaultTheme.surface_bg, kDefaultTheme.text_primary);
     RefreshLibrary("");
 }
 

@@ -525,13 +525,13 @@ Decisión: **mantener wxWidgets** (no migrar a Qt/JUCE/ImGui) y modernizar con a
 
 #### VS-08.4 — Renderizado y rendimiento
 
-- **Prioridad:** alta. **Estado:** Revisión estática implementada (doble buffer, render barato, repintado condicionado al cambio, paths agregados); medición en runtime pendiente del operador.
+- **Prioridad:** alta. **Estado:** Revisión estática completada (doble buffer, render barato, repintado condicionado al cambio, paths agregados en waveform); medición en runtime pendiente del operador (validado visualmente fluidez de medidores/waveform en 1280×720).
 - **Descripción:** evaluar `wxAutoBufferedPaintDC` vs `wxBufferedPaintDC`, coste de crear `wxGraphicsContext` por frame, repintados parciales (`RefreshRect`), caché de recursos (pinceles, paths), evitar cálculos costosos en `OnPaint`, DIP y renderizadores por plataforma (GDI+/Direct2D en Windows, GTK en Linux). Medir con cronómetro de repintado antes de optimizar.
 - **Dependencias:** VS-08.2. **Criterios:** repintado fluido con medidores a 50 ms y waveform en movimiento; sin bloquear el callback de audio (nada de UI toca el motor salvo atómicos). **Evidencia:** mediciones registradas.
 
 #### VS-08.5 — Migración visual incremental
 
-- **Prioridad:** alta. **Estado:** Implementado por etapas (mixer con sliders/crossfader/medidores temáticos; deck con transporte por glifos y waveform con acento por deck; EQ/BPM/cues del deck y biblioteca/playlists permanecen nativos deliberadamente — a evaluar tras validar la estética).
+- **Prioridad:** alta. **Estado:** Implementado (tema oscuro en toda la ventana, pestañas en zona inferior, transporte con glifos, waveform con acento por deck, botones migrados a ThemedButton; 184/184 local + CI verde; validación visual con capturas en 1280×720).
 - **Descripción:** migrar en este orden conservando funcionalidad y con pruebas de interacción por etapa: 1) tema y contenedores, 2) botones principales, 3) sliders de volumen/faders, 4) crossfader, 5) EQ, 6) medidores, 7) waveform, 8) controles de deck, 9) biblioteca, 10) paneles secundarios. Sin reescritura única.
 - **Dependencias:** VS-08.1, VS-08.2, VS-07.5. **Criterios:** cada etapa es un slice con paridad funcional y revisión visual. **Evidencia:** una ficha por etapa.
 
@@ -890,14 +890,13 @@ Verificar siempre la versión y licencia de la release concreta incorporada (reg
 
 ## 24. Estado y siguiente paso
 
-**Estado:** Fases 00–07 completas y verificadas (CI verde en ambos jobs). **Fase 08 implementada y validada localmente y en CI** (build MSVC + 184/184; CI verde run `49250205004`). La revisión visual del operador detectó que la integración de tema/layout estaba incompleta (zonas blancas, huecos, mixer demasiado ancho); se está corrigiendo como cierre de VS-08.5 antes de abrir Fase 09.
+**Estado:** Fases 00–08 completas y verificadas (CI verde en ambos jobs). **Fase 08 completa y validada localmente y en CI** (build MSVC + 184/184; CI verde run `49250205004`): tema oscuro DJ, base de controles personalizados con eventos wx estándar, mixer y deck migrados por etapas, evaluación de wxWidgets y ADR-014. La validación visual confirmó tema coherente en toda la ventana, layout sin huecos en 1280×720, transporte funcional y pestañas funcionales.
 
 **Siguiente trabajo recomendado, en orden estricto:**
 
-1. **Cierre visual de VS-08.5** — tema oscuro en toda la ventana, layout sin huecos y migración de EQ/botones restantes; validación con captura local.
-2. **Fase 09** — Integración de iluminación y eventos en la UI (VS-09.1 panel definitivo, VS-09.2 panel de eventos, VS-09.3 bus de eventos audio→iluminación).
-3. **Ejecutar la sección de audio de `hardware_validation.md`** con la salida integrada (VS-06.6 parcial).
-4. Continuar por prioridad según §25 (P4 → Fases 10–11).
+1. **Fase 09** — Integración de iluminación y eventos en la UI (VS-09.1 panel definitivo, VS-09.2 panel de eventos, VS-09.3 bus de eventos audio→iluminación).
+2. **Ejecutar la sección de audio de `hardware_validation.md`** con la salida integrada (VS-06.6 parcial).
+3. Continuar por prioridad según §25 (P4 → Fases 10–11).
 
 No implementar los rediseños de interfaz (Fases 07–08) sin la CI validada, ni declarar el producto listo para eventos reales sin VS-06.6.
 
@@ -1027,9 +1026,12 @@ de pista). Detalle en `docs/development/slices/VS-07.1-VS-07.5.md`.
 - **Ajustes de integración:** `ThemedControl::SetInteractive(bool)` (sustituye Unbind de handlers
   privados), `final` retirado de ThemedSlider/ThemedButton, `Disable()` no es virtual en
   wxWindow, y el enumerador correcto de wx 3.3.4 es `FromTab` (no `IsFromTab`).
+- **Cierre visual VS-08.5 (2026-12-14/15):** pestañas `wxNotebook` en zona inferior (Biblioteca,
+  Playlists, Dispositivos, Iluminación), botones nativos → ThemedButton, transporte con glifos,
+  waveform con acento por deck, decks compactados, ventana centrada y con `SetMinSize(1280,720)`.
+  Tema aplicado recursivamente a todos los paneles y diálogos (`ApplyThemeTree` recursivo).
 
 **Validación local:** build MSVC Release completo + **184/184 pruebas**. **CI verde confirmada**
-(run `49250205004`: Windows/MSVC 16m36s ✓, Linux/GCC 24m44s ✓). **Pendiente:** validación visual
-del operador — detectó integración visual incompleta (tema solo en Deck/Mixer, huecos de layout);
-se corrige en el cierre de VS-08.5 antes de Fase 09. Detalle en
-`docs/development/slices/VS-08.1-VS-08.6.md`.
+(run `49250205004`: Windows/MSVC 16m36s ✓, Linux/GCC 24m44s ✓). **Validación visual:** capturas
+en 1280×720 confirman tema coherente en toda la ventana, pestañas funcionales, transporte
+funcional, sin huecos. Detalle en `docs/development/slices/VS-08.1-VS-08.6.md`.

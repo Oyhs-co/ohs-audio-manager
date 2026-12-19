@@ -24,6 +24,10 @@ protected:
     void OnActivated() override;
     void Render(wxGraphicsContext& gc, const wxSize& size) override;
 
+    // Texto visible; TransportButton lo anula para dibujar solo el glifo y
+    // conservar el nombre accesible sin pintarlo encima del icono.
+    [[nodiscard]] virtual wxString DisplayLabel() const;
+
 private:
     // Texto + padding del tema, con piso en min_control_size (objetivo de clic).
     void UpdateMinSize();
